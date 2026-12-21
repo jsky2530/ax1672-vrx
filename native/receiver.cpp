@@ -4,6 +4,7 @@
 #include "hdz/hdz.h"
 #include "hdz/select.h"
 #include "combine.h"
+#include "level_meter.h"
 #include "rssi_selector.h"
 #include "audio_worker.h"
 #include "analog_queue.h"
@@ -233,6 +234,7 @@ void Receiver::decode(){
  if(!cfg_.hdz){kp::boost_thread("ax-demod");dsp_cores=kp::CoreKeeper("ax-demod",true);
   std::lock_guard lock(stats_mutex_);stats_.dsp_nice=getpriority(PRIO_PROCESS,0);}
  auto next_core_check=Clock::now();
+ std::vector<float> chunk_fm;
  std::vector<kp::cf> samples,other;std::vector<int16_t> hd_a,hd_b;
  while(!stop_){
   Block b;size_t queued=0;
@@ -279,16 +281,9 @@ void Receiver::decode(){
     std::lock_guard l(stats_mutex_);spectrum_json_=json.str();
    }
   }
-  double power[2]={0,0},clip[2]={0,0};size_t points=0;
   const double scale=cfg_.replay.empty()?8192.:32768.;
-  for(size_t i=0;i<count;i+=16){
-   for(int p=0;p<(dual?2:1);p++){
-    const size_t pos=i*(dual?4:2)+p*2;
-    double re=b.iq[pos],im=b.iq[pos+1];power[p]+=(re*re+im*im)/(scale*scale*2);
-    clip[p]+=(std::abs(re)>=scale-2)+(std::abs(im)>=scale-2);
-   }points++;
-  }
-  for(int p=0;p<2;p++){power[p]=10*std::log10(std::max(1e-12,power[p]/std::max<size_t>(1,points)));clip[p]=50.*clip[p]/std::max<size_t>(1,points);}
+  const auto levels=measure_levels(b.iq.data(),count,dual,scale);
+  const auto& power=levels.power;const auto& clip=levels.clip;
   if(hdz_mode){
    const int16_t *a=b.iq.data(),*bb=nullptr;
    if(dual){hd_a.resize(count*2);hd_b.resize(count*2);for(size_t i=0;i<count;i++){hd_a[2*i]=b.iq[4*i];hd_a[2*i+1]=b.iq[4*i+1];hd_b[2*i]=b.iq[4*i+2];hd_b[2*i+1]=b.iq[4*i+3];}
@@ -298,17 +293,29 @@ void Receiver::decode(){
    }else if(cfg_.replay.empty())for(auto &v:b.iq)v=static_cast<int16_t>(std::clamp(int(v)*4,-32768,32767));
    hd->bank_iq(a,bb,count,std::chrono::duration<double>(b.arrived.time_since_epoch()).count());
   }else{
-   samples.resize(count);
-   if(dual){
-    other.resize(count);
-    for(size_t i=0;i<count;i++){samples[i]={float(b.iq[4*i]),float(b.iq[4*i+1])};other[i]={float(b.iq[4*i+2]),float(b.iq[4*i+3])};}
-    // fpvDROID's estimator has an ADC-count noise floor: preserve raw count scale.
-    if(cfg_.diversity==1)rssi.process(samples.data(),other.data(),count);
-    else combiner.process(samples.data(),other.data(),count);
-    for(auto &v:samples)v/=8192.f;
-   }else for(size_t i=0;i<count;i++)samples[i]={b.iq[2*i]/8192.f,b.iq[2*i+1]/8192.f};
    auto demodulated=video_queue.blank();
-   analog->demod(samples.data(),samples.size(),demodulated);
+   if(dual){
+    // Keep both paths and the discriminator working set in cache. Processing
+    // the entire USB bank first expands 256 KiB of IQ into 512 KiB of floats,
+    // then revisits it for combining, normalization and FM demodulation.
+    constexpr size_t chunk=4096;
+    demodulated.clear();demodulated.reserve((count+1)/2);
+    for(size_t at=0;at<count;at+=chunk){
+     const size_t n=std::min(chunk,count-at);samples.resize(n);other.resize(n);
+     const auto* iq=b.iq.data()+4*at;
+     for(size_t i=0;i<n;i++){samples[i]={float(iq[4*i]),float(iq[4*i+1])};other[i]={float(iq[4*i+2]),float(iq[4*i+3])};}
+     // Preserve ADC counts for fpvDROID's noise-floor estimator.
+     if(cfg_.diversity==1)rssi.process(samples.data(),other.data(),n);
+     else combiner.process(samples.data(),other.data(),n);
+     for(auto &v:samples)v/=8192.f;
+     analog->demod(samples.data(),n,chunk_fm);
+     demodulated.insert(demodulated.end(),chunk_fm.begin(),chunk_fm.end());
+    }
+   }else{
+    samples.resize(count);
+    for(size_t i=0;i<count;i++)samples[i]={b.iq[2*i]/8192.f,b.iq[2*i+1]/8192.f};
+    analog->demod(samples.data(),samples.size(),demodulated);
+   }
    if(audio&&b.lost_samples)audio->discontinuity();
    if(audio&&audio->push_fm(demodulated.data(),demodulated.size(),current)){std::lock_guard l(stats_mutex_);stats_.audio_input_drops++;}
    // Host callback arrival is the timestamp origin, NOT RF/camera acquisition.

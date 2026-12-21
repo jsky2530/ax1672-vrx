@@ -15,8 +15,8 @@ jobs:
       - run: git submodule update --init references/BirriaSDR references/fpvDROID
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libusb-1.0-0-dev libjpeg-dev python3-qrcode python3-pil ffmpeg
       - run: scripts/build-linux.sh
-      - run: cmake --build build/app --target test_analog_queue test_audio test_diversity test_usb_stream test_core -j 2
-      - run: build/app/test_analog_queue && build/app/test_audio && build/app/test_diversity
+      - run: cmake --build build/app --target test_analog_queue test_audio test_diversity test_usb_stream test_core test_level_meter test_dual_pipeline -j 2
+      - run: build/app/test_analog_queue && build/app/test_audio && build/app/test_diversity && build/app/test_level_meter
       - run: build/app/birria/test_usb_stream && build/app/birria/test_core
       - run: python3 -m unittest discover -s tests -p test_service.py
       - run: python3 -m unittest discover -s tests -p test_usb_burst.py
