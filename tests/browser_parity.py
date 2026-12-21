@@ -13,7 +13,7 @@ try:
  with sync_playwright() as p:
   browser=p.chromium.launch(headless=True)
   page=browser.new_page(viewport={'width':1440,'height':1100});page.on('pageerror',lambda e:errors.append(str(e)))
-  page.goto(server.mobile_url);page.wait_for_selector('#start:visible');page.select_option('#mode','demo');page.select_option('#fps','120');page.check('#gain_follow');page.click('#start')
+  page.goto(server.mobile_url);page.wait_for_selector('#start:visible');page.uncheck('#direct_video');page.select_option('#mode','demo');page.select_option('#fps','120');page.check('#gain_follow');page.click('#start')
   page.wait_for_function("!document.getElementById('videoCanvas').hidden && document.getElementById('videoCanvas').width > 300",timeout=20000)
   page.wait_for_timeout(1700);assert '/ 120 Hz' in page.locator('#frameStats').inner_text()
   assert page.evaluate("Array.from(document.getElementById('videoCanvas').getContext('2d').getImageData(0,0,720,400).data).some((v,i)=>i%4!==3&&v>30)")
@@ -24,7 +24,8 @@ try:
   page.click('#record');page.wait_for_function("document.getElementById('record').classList.contains('recording')")
   name=server.service.snapshot()['recording'];page.wait_for_timeout(2200);page.click('#record');page.wait_for_function("!document.getElementById('record').classList.contains('recording')",timeout=20000)
   assert (root/'recordings'/name).stat().st_size>1000
-  mobile=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);mobile.on('pageerror',lambda e:errors.append(str(e)));mobile.goto(server.mobile_url);mobile.wait_for_function("!document.getElementById('videoCanvas').hidden",timeout=15000)
+  mobile=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);mobile.on('pageerror',lambda e:errors.append(str(e)));mobile.goto(server.mobile_url);mobile.wait_for_function("!document.getElementById('video').hidden && !document.getElementById('video').classList.contains('frame-source') && document.getElementById('video').naturalWidth > 300",timeout=15000)
+  assert mobile.locator('#videoCanvas').is_hidden()
   assert mobile.evaluate('document.documentElement.scrollWidth <= innerWidth')
   page.screenshot(path=str(root/'artifacts/mobile-tests/parity-desktop.png'),full_page=True);mobile.screenshot(path=str(root/'artifacts/mobile-tests/parity-browser.png'),full_page=True)
   mobile.close();page.click('#stop');page.wait_for_selector('#start:visible');browser.close()

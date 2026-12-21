@@ -67,7 +67,7 @@ int main(int argc,char** argv){
    jpeg_compress_struct enc{};jpeg_error_mgr err{};enc.err=jpeg_std_error(&err);jpeg_create_compress(&enc);
    unsigned char* memory=nullptr;unsigned long length=0;jpeg_mem_dest(&enc,&memory,&length);
    enc.image_width=image.width;enc.image_height=image.height;enc.input_components=4;enc.in_color_space=JCS_EXT_RGBX;
-   jpeg_set_defaults(&enc);jpeg_set_quality(&enc,quality,TRUE);jpeg_start_compress(&enc,TRUE);
+   jpeg_set_defaults(&enc);enc.dct_method=JDCT_IFAST;jpeg_set_quality(&enc,quality,TRUE);jpeg_start_compress(&enc,TRUE);
    while(enc.next_scanline<enc.image_height){JSAMPROW row=image.pixels.data()+enc.next_scanline*image.width*4;jpeg_write_scanlines(&enc,&row,1);}
    jpeg_finish_compress(&enc);
    uint8_t header[8]={'J','P','G','1',static_cast<uint8_t>(length),static_cast<uint8_t>(length>>8),static_cast<uint8_t>(length>>16),static_cast<uint8_t>(length>>24)};

@@ -18,6 +18,7 @@ jobs:
       - run: cmake --build build/app --target test_analog_queue test_audio test_diversity -j 2
       - run: build/app/test_analog_queue && build/app/test_audio && build/app/test_diversity
       - run: python3 -m unittest discover -s tests -p test_service.py
+      - run: python3 -m unittest discover -s tests -p test_usb_burst.py
       - name: Package native build (runner OS, not a Raspberry Pi OS binary release)
         run: tar -czf linux-${{ runner.arch }}.tar.gz build/app/ax1672_rx build/app/dsp/kp_gen build/app/birria/libbirriasdr.so*
       - uses: actions/upload-artifact@v4

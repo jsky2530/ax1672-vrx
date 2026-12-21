@@ -42,3 +42,25 @@ sudo scripts/setup-device.sh --restore
 git pull --ff-only
 scripts/setup-pi5.sh
 ```
+
+## 실기 점검 및 성능 설정 (2026-12-21)
+
+Pi 5에서 AX1672 단일 경로 5805 MHz / 40 MS/s 수신을 약 60 fps, USB recovery 0회로 확인했습니다(짧은 테스트). Combine은 기본 USB burst 0에서 약 27 MS/s와 초당 수백 회의 recovery로 영상이 나오지 않았습니다. burst 15 + cacheable USB 버퍼에서는 영상이 나오지만 GUI/복조 부하가 겹치면 recovery와 프레임 저하가 남습니다. **Combine의 안정적인 60 fps 동작을 보장하지 않습니다.**
+
+Pi 5에서 두 경로 수신을 시작하면 서버가 정확히 일치하는 AX1672 USB 설명자만 확인해 burst 15를 적용합니다. 실제 읽은 설명자와 RAM이 다르면 쓰지 않고 중단합니다. 다른 동글이 함께 있거나 다른 프로그램이 장치를 사용 중이면 중단합니다. 재인식 중 USB 주소가 바뀔 수 있습니다. 전원 제거 시 원복되며, 펌웨어 플래시를 변경하지 않습니다. 이 동작을 끄려면 `VRX_PI_USB_BURST=0 scripts/run-pi5.sh`로 실행합니다.
+
+수신을 멈춘 상태에서 수동 적용/복원:
+
+```bash
+scripts/setup-pi5-burst.py
+scripts/setup-pi5-burst.py --restore
+```
+
+수신 스레드가 브라우저와 CPU를 경쟁할 때 우선순위를 높일 수 있도록, 빌드 **후** 다음 권한을 선택적으로 부여할 수 있습니다. 이 권한은 수신 실행 파일에만 적용되며 root 실행은 필요 없습니다. 바이너리를 다시 빌드하면 다시 부여해야 합니다.
+
+```bash
+sudo /usr/sbin/setcap cap_sys_nice=ep "$PWD/build/app/ax1672_rx"
+# 권한 제거: sudo /usr/sbin/setcap -r "$PWD/build/app/ax1672_rx"
+```
+
+`직접 영상 표시`가 기본입니다. MJPEG를 캔버스에 재복사하는 단계를 생략합니다. 기존 30/60/120Hz 캔버스 표시를 비교하려면 체크를 끄세요. JPEG는 빠른 정수 DCT를 사용하고, 데스크톱 IQ 대기는 8ms 기준으로 오래된 작업을 버려 CPU 과부하 때 지연 누적을 제한합니다. 버린 샘플은 연속 데이터로 위장하지 않고 디코더에 유실로 전달됩니다. 이 값은 USB 이전 버퍼링이나 카메라·모니터 지연을 포함하지 않습니다. G2G 개선량은 외부 실측이 필요합니다.

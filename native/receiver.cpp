@@ -133,7 +133,13 @@ void Receiver::consume(const int16_t* iq,uint32_t n){
  auto buffer=iq_pool_.take();buffer.assign(iq,iq+2*n);
  {std::lock_guard l(queue_mutex_);
   Block incoming{std::move(buffer),epoch_.load(),arrived};
-  if(queue_.size()>=24){
+  // Bound desktop IQ wall age as well as block count. Under GUI/CPU pressure,
+  // processing a 20-40 ms backlog adds delay and starves fresh USB work.
+  while(!queue_.empty() && (queue_.size()>=24
+#ifndef __ANDROID__
+    || (requested_system_==0 && arrived-queue_.front().arrived>std::chrono::milliseconds(8))
+#endif
+  )){
    if(requested_system_==0){
     auto old=std::move(queue_.front());queue_.pop_front();
     auto& next=queue_.empty()?incoming:queue_.front();
@@ -147,6 +153,8 @@ void Receiver::consume(const int16_t* iq,uint32_t n){
  ready_.notify_one();
 }
 void Receiver::capture(){
+ // The libusb reader thread inherits this priority when read_async starts it.
+ kp::boost_thread("ax-usb-read");
  int rc=0;
  if(cfg_.replay.empty()) rc=birriasdr_read_async(dev_,samples_cb,this,96,65536);
  else {
@@ -230,6 +238,15 @@ void Receiver::decode(){
   Block b;size_t queued=0;
   {std::unique_lock l(queue_mutex_);ready_.wait(l,[&]{return stop_||capture_done_||!queue_.empty();});
    if(stop_||(queue_.empty()&&capture_done_))break;
+#ifndef __ANDROID__
+   while(requested_system_==0 && queue_.size()>1 && Clock::now()-queue_.front().arrived>std::chrono::milliseconds(8)){
+    auto old=std::move(queue_.front());queue_.pop_front();
+    auto& next=queue_.front();
+    if(old.epoch==next.epoch)next.lost_samples+=old.lost_samples+old.iq.size()/(cfg_.diversity?4:2);
+    iq_pool_.give(std::move(old.iq));
+    std::lock_guard stats(stats_mutex_);stats_.drops++;
+   }
+#endif
    queued=queue_.size();b=std::move(queue_.front());queue_.pop_front();
   }
   struct ReturnIq{kp::Pool<std::vector<int16_t>>& pool;std::vector<int16_t>& data;~ReturnIq(){pool.give(std::move(data));}} return_iq{iq_pool_,b.iq};

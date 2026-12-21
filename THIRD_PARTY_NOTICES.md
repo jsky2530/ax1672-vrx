@@ -13,3 +13,5 @@ This combined receiver is GPL-2.0-only. Source pins are in `references.lock.json
 When redistributing APKs or binaries, provide the corresponding project source and these exact reference revisions and preserve their license texts. The Android app's bundled assets include the relevant license notices.
 
 - **AndroidX Core 1.15.0**: Apache-2.0. Used for the Android version-compatible non-exported USB permission receiver; transitive AndroidX components retain their own packaged notices.
+
+- **Pi USB adaptations**: Linux ARM builds optionally compile a generated copy of BirriaSDR's `usb_stream.c` using its existing heap-buffer path; the pinned submodule stays unchanged. `scripts/setup-pi5-burst.py` adapts the MIT-licensed BirriaSDR Authors' `tools/flipper-one/birria_burst.c` at flipperdevices/BirriaSDR revision `2ec8116`, with exact AX1672 descriptor/RAM validation, a board-specific address, burst 15, and host re-enumeration verification. These settings are volatile.

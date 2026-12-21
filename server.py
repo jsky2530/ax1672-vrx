@@ -160,6 +160,17 @@ class ReceiverService:
         self.scan_stop.set()
         with self.operations:
             self._stop()
+            # Pi 5 dual-chain capture needs USB bursts; verify the exact AX1672
+            # descriptor before applying the volatile setting after each replug.
+            try:
+                pi5 = 'Raspberry Pi 5' in Path('/proc/device-tree/model').read_text()
+            except OSError:
+                pi5 = False
+            if cfg['diversity'] and pi5 and os.environ.get('VRX_PI_USB_BURST','1') != '0':
+                result = subprocess.run([str(ROOT/'scripts/setup-pi5-burst.py')],
+                    capture_output=True, text=True, timeout=20)
+                if result.returncode:
+                    raise RuntimeError(result.stderr.strip() or 'Pi USB burst setup failed')
             args = [str(ROOT/'build/app/ax1672_rx'), '--frequency', str(cfg['frequency']*1000000),
                     '--rate', str(cfg['rate']*1000000), '--gain',str(cfg['gain']), '--chain',str(cfg['chain']),
                     '--diversity',str(cfg['diversity']),'--fps',str(cfg['fps'])]
@@ -362,7 +373,9 @@ class Handler(BaseHTTPRequestHandler):
             name,kind=static[path];return self.send(200,(ROOT/'web'/name).read_bytes(),kind)
         self.send(404,{'error':'없음'})
     def stream(self):
-        self.connection.settimeout(5)
+        self.connection.settimeout(1)
+        self.connection.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+        self.connection.setsockopt(socket.SOL_SOCKET,socket.SO_SNDBUF,65536)
         self.send_response(200);self.send_header('Content-Type','multipart/x-mixed-replace; boundary=frame');self.send_header('Cache-Control','no-store');self.end_headers()
         service=self.server.service;seq=-1
         try:
@@ -396,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/record':result=service.record(bool(data.get('enabled')))
             else:return self.send(404,{'error':'없음'})
             self.send(200,{'ok':True,'result':result})
-        except (ValueError,KeyError,TypeError,OSError,RuntimeError) as exc:self.send(400,{'error':str(exc)})
+        except (ValueError,KeyError,TypeError,OSError,RuntimeError,subprocess.TimeoutExpired) as exc:self.send(400,{'error':str(exc)})
 
 
 def main():
