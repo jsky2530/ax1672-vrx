@@ -1,0 +1,2 @@
+import java.io.*;import java.security.*;import java.security.cert.*;
+class ImportTrust{public static void main(String[] a)throws Exception{KeyStore ks=KeyStore.getInstance("JKS");ks.load(null,null);int i=0;try(var in=new FileInputStream("/etc/ssl/certs/ca-certificates.crt")){for(var c:CertificateFactory.getInstance("X.509").generateCertificates(in))ks.setCertificateEntry("system-"+(i++),c);}try(var out=new FileOutputStream(a[0])){ks.store(out,"changeit".toCharArray());}}}

@@ -1,0 +1,5 @@
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+ <cache-path name="diagnostic_exports" path="log-exports/"/>
+ <external-files-path name="iq_captures" path="captures/"/>
+ <files-path name="private_captures" path="captures/"/>
+</paths>

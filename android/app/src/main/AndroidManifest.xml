@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <uses-feature android:name="android.hardware.usb.host" android:required="true"/>
+ <application android:allowAudioPlaybackCapture="true" android:theme="@android:style/Theme.Material.NoActionBar" android:label="AX1672 VRX" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@drawable/ic_vrx" android:supportsRtl="true">
+  <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.logs" android:exported="false" android:grantUriPermissions="true">
+   <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/log_paths"/>
+  </provider>
+  <activity android:name=".MainActivity" android:enableOnBackInvokedCallback="false" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+   <intent-filter><action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/></intent-filter>
+   <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/device_filter"/>
+  </activity>
+  <activity android:name=".RecoveryActivity" android:process=":recovery" android:exported="false" android:excludeFromRecents="true"/>
+ </application>
+</manifest>

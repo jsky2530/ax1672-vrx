@@ -1,0 +1,14 @@
+.tools/
+.venv/
+build/
+artifacts/
+logs/
+recordings/
+__pycache__/
+*.pyc
+android/.gradle/
+android/.cxx/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties

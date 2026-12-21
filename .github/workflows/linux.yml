@@ -1,0 +1,26 @@
+name: Linux x86_64 and ARM64
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - run: git submodule update --init references/BirriaSDR references/fpvDROID
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libusb-1.0-0-dev libjpeg-dev python3-qrcode python3-pil ffmpeg
+      - run: scripts/build-linux.sh
+      - run: cmake --build build/app --target test_analog_queue test_audio test_diversity -j 2
+      - run: build/app/test_analog_queue && build/app/test_audio && build/app/test_diversity
+      - run: python3 -m unittest discover -s tests -p test_service.py
+      - name: Package native build (runner OS, not a Raspberry Pi OS binary release)
+        run: tar -czf linux-${{ runner.arch }}.tar.gz build/app/ax1672_rx build/app/dsp/kp_gen build/app/birria/libbirriasdr.so*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ runner.arch }}
+          path: linux-*.tar.gz

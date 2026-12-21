@@ -1,0 +1,18 @@
+{
+  "BirriaSDR": {
+    "url": "https://github.com/Tangy-Soup/BirriaSDR-research.git",
+    "commit": "207af094c86b00c44e69e633b38395639b069bce"
+  },
+  "fpvDROID": {
+    "url": "https://github.com/Auburn/fpvDROID.git",
+    "commit": "96a5739442faa0f6a9e19c493af472d155a7101e"
+  },
+  "fpvforlaptap": {
+    "url": "https://github.com/jiwanlee0502-create/fpvforlaptap.git",
+    "commit": "93c3791ab9f0cba1915e27996086ee7f4922ef8e"
+  },
+  "libusb": {
+    "url": "https://github.com/libusb/libusb.git",
+    "commit": "15a7ebb4d426c5ce196684347d2b7cafad862626"
+  }
+}

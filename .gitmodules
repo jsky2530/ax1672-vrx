@@ -1,0 +1,12 @@
+[submodule "references/fpvDROID"]
+	path = references/fpvDROID
+	url = https://github.com/Auburn/fpvDROID.git
+[submodule "references/fpvforlaptap"]
+	path = references/fpvforlaptap
+	url = https://github.com/jiwanlee0502-create/fpvforlaptap.git
+[submodule "references/BirriaSDR"]
+	path = references/BirriaSDR
+	url = https://github.com/Tangy-Soup/BirriaSDR-research.git
+[submodule "references/libusb"]
+	path = references/libusb
+	url = https://github.com/libusb/libusb.git
