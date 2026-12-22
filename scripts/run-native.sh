@@ -3,6 +3,9 @@ set -euo pipefail
 VRX_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$VRX_ROOT"
 [[ -x build/app/ax1672_viewer ]] || { echo 'Run scripts/build-native.sh first.' >&2; exit 1; }
+if [[ ${VRX_HIGH_REFRESH:-1} == 1 ]]; then
+  python3 scripts/prefer-high-refresh.py
+fi
 VRX_REPLAY=0
 for arg in "$@"; do [[ $arg != --replay && $arg != --help ]] || VRX_REPLAY=1; done
 if [[ $VRX_REPLAY == 0 ]]; then
