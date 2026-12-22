@@ -2,6 +2,8 @@
 #pragma once
 #include "video.h"
 #include <chrono>
+#include <algorithm>
+#include <cstring>
 #include <mutex>
 #include <vector>
 

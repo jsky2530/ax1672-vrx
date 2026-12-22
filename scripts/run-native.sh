@@ -2,8 +2,10 @@
 set -euo pipefail
 VRX_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$VRX_ROOT"
-[[ -x build/app/ax1672_viewer ]] || { echo 'Run scripts/build-native.sh first.' >&2; exit 1; }
-if [[ $# == 1 && $1 == --help ]]; then exec build/app/ax1672_viewer --help; fi
+VRX_VIEWER=build/app/ax1672_viewer
+for arg in "$@"; do [[ $arg != --front-buffer ]] || VRX_VIEWER=build/front-buffer/ax1672_viewer; done
+[[ -x $VRX_VIEWER ]] || { echo 'Run scripts/build-native.sh (with --front-buffer for that backend) first.' >&2; exit 1; }
+if [[ $# == 1 && $1 == --help ]]; then exec "$VRX_VIEWER" --help; fi
 if [[ ${VRX_HIGH_REFRESH:-1} == 1 ]]; then
   python3 scripts/prefer-high-refresh.py
 fi
@@ -28,4 +30,4 @@ PY
   fi
 fi
 export VRX_USB_RT=${VRX_USB_RT:-1}
-exec build/app/ax1672_viewer "$@"
+exec "$VRX_VIEWER" "$@"

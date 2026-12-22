@@ -186,4 +186,36 @@ sudo python3 scripts/direct-kms-session.py --stop
 
 `--gpu-probe`는 `glFinish`로 GPU를 기다리므로 실행 동작을 바꿉니다. 진단 비교용이며 평상시에는 사용하지 않습니다. 내부 타이머를 G2G 개선량으로 해석하면 안 됩니다.
 
+## 실험적 프런트 버퍼 출력
+
+```sh
+scripts/build-native.sh --front-buffer --user-deps
+sudo /usr/sbin/setcap cap_sys_nice=ep build/front-buffer/ax1672_viewer
+python3 scripts/install-native-desktop.py
+scripts/run-direct.sh --front-buffer
+```
+
+별도 `build/front-buffer/`에 빌드하며, 기존 Direct HDMI 실행 파일은 유지합니다.
+바탕화면의 **AX1672 Front Buffer HDMI**로 실행할 수 있습니다. 종료하면
+감독 프로세스가 데스크톱으로 복귀시킵니다. 초기화 실패 시에도 종료·복원하며,
+기존 **AX1672 Direct HDMI**로 다시 실행할 수 있습니다.
+
+SDL은 최초 HDMI 모드 설정, 입력, 커서에만 사용합니다. 이후 영상은 CPU에서
+매핑한 XBGR8888 DRM 프레임버퍼에 변경된 줄만 쓰며, VC4가 확대합니다.
+버퍼는 화면에 계속 연결돼 있고 줄마다 페이지 플립이나 GPU 그리기를 하지 않습니다.
+버튼·상태 표시는 별도 ARGB 화면 레이어입니다. 영상 크기·화면 비율 변경 시에만
+레이어 구성을 다시 커밋합니다. 한 개의 활성 디스플레이와 호환 primary/overlay
+레이어가 필요합니다. 전체 화면 전용이며 VSync·GPU probe는 사용할 수 없습니다.
+
+이 모드에서는 `--max-updates` 제한 없이 도착한 줄을 바로 반영합니다.
+표시되는 update Hz는 메모리 갱신 횟수이며 모니터 주사율이나 새 카메라 프레임 수가
+아닙니다. `render_timing`의 backend는 `DRM_FRONT_BUFFER`, `upload_ms`는 직접 줄 복사,
+`latest_row_age_ms`는 최신 디코더 콜백부터 복사 완료까지의 시간입니다.
+`present_call_ms`, scanout, G2G는 측정하지 않아 null입니다.
+
+표시 중인 메모리를 수정하므로 티어링 또는 줄 경계가 생길 수 있습니다. CPU 쓰기
+완료가 실제 픽셀 표시 완료를 뜻하지 않습니다. G2G 개선은 외부 카메라로 같은 화면
+위치와 조건에서 확인해야 합니다. `--usb-latency`를 함께 주면 USB 완료 큐 계측도
+활성화됩니다. 해당 값 역시 장치 내부·패널 지연을 포함하지 않습니다.
+
 동일한 합성 MRC 신호/1080p 240Hz의 짧은 순차 비교에서 최신 줄의 제출 대기는 Wayland와 KMS 모두 약 2.5ms였습니다. KMS의 교환 호출 대기는 약 1.9ms였고, GPU 완료 대기를 별도로 켜면 GPU 대기 약 1.9ms / 교환 호출 약 0.05ms로 나뉘었습니다. 직접 출력은 별도의 컴포지터 경로를 없애지만, 이 수치만으로 외부 실측 45~50ms가 얼마나 줄어드는지는 알 수 없습니다. 실제 VTX/카메라를 사용한 외부 재측정이 필요합니다.

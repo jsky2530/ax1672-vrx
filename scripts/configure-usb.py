@@ -8,6 +8,66 @@ import sys
 
 def adapt(source):
     replacements = [
+        ('    bool pending, dev_mem;',
+         '    bool pending, dev_mem;\n    uint64_t completed_ns;'),
+        ('    unsigned *lengths;', '''    unsigned *lengths;
+    /* Opt-in host completion-to-consumer timing; not device/USB wire time. */
+    bool latency_enabled;
+    uint64_t completed_ns[BS_QUEUE_SLOTS];
+    uint64_t latency_start, latency_sum, latency_max, latency_n;
+    unsigned latency_peak;'''),
+        ('/* Peak and gap bookkeeping for one completion that carried data. */', '''static uint64_t latency_now(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000000u + now.tv_nsec;
+}
+
+/* Peak and gap bookkeeping for one completion that carried data. */'''),
+        ('    reader->dev = dev;', '''    reader->dev = dev;
+    const char *latency = getenv("VRX_USB_LATENCY");
+    reader->latency_enabled = latency && strcmp(latency, "1") == 0;'''),
+        ('    struct bs_reader *reader = slot->reader;\n    pthread_mutex_lock(&reader->mutex);', '''    struct bs_reader *reader = slot->reader;
+    if (reader->latency_enabled)
+        slot->completed_ns = latency_now();
+    pthread_mutex_lock(&reader->mutex);'''),
+        ('    reader->lengths[reader->tail] = (unsigned)length;', '''    reader->lengths[reader->tail] = (unsigned)length;
+    if (reader->latency_enabled)
+        reader->completed_ns[reader->tail] =
+            ((struct transfer_slot *)transfer->user_data)->completed_ns;'''),
+        ('    struct timespec deadline;\n    int result = 0;', '''    struct timespec deadline;
+    uint64_t report_n = 0, report_sum = 0, report_max = 0;
+    unsigned report_peak = 0;
+    int result = 0;'''),
+        ('        reader->lent = true;\n    }\n    pthread_mutex_unlock(&reader->mutex);\n    return result;', '''        reader->lent = true;
+        if (reader->latency_enabled) {
+            uint64_t now = latency_now();
+            uint64_t age = now - reader->completed_ns[reader->head];
+            if (!reader->latency_start) reader->latency_start = now;
+            reader->latency_sum += age;
+            ++reader->latency_n;
+            if (age > reader->latency_max) reader->latency_max = age;
+            if (reader->count > reader->latency_peak) reader->latency_peak = reader->count;
+            if (now - reader->latency_start >= 1000000000u) {
+                report_n = reader->latency_n;
+                report_sum = reader->latency_sum;
+                report_max = reader->latency_max;
+                report_peak = reader->latency_peak;
+                reader->latency_n = reader->latency_sum = reader->latency_max = 0;
+                reader->latency_peak = 0;
+                reader->latency_start = now;
+            }
+        }
+    }
+    pthread_mutex_unlock(&reader->mutex);
+    /* Logging must not hold up the USB event thread's queue lock. */
+    if (report_n)
+        fprintf(stderr, "{\\"event\\":\\"usb_queue_timing\\",\\"count\\":%llu,"
+                "\\"completion_to_take_mean_ms\\":%.6f,\\"completion_to_take_max_ms\\":%.6f,"
+                "\\"queued_at_take_peak\\":%u}\\n",
+                (unsigned long long)report_n, report_sum / (double)report_n / 1e6,
+                report_max / 1e6, report_peak);
+    return result;'''),
         ('#include <time.h>',
          '''#include <time.h>
 #include <sched.h>'''),

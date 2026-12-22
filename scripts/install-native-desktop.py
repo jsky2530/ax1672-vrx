@@ -27,3 +27,10 @@ for directory in destinations:
     direct.write_text(entry.replace('AX1672 Native Monitor', 'AX1672 Direct HDMI').replace('Direct GPU FPV monitor', 'Direct KMS display; returns to desktop on exit').replace('run-native.sh', 'run-direct.sh'))
     direct.chmod(0o755)
     print(direct)
+    if (root / 'build/front-buffer/ax1672_viewer').is_file():
+        front = directory / 'ax1672-front-buffer.desktop'
+        front.write_text(entry.replace('AX1672 Native Monitor', 'AX1672 Front Buffer HDMI')
+                         .replace('Direct GPU FPV monitor', 'Persistent DRM scanout; experimental low latency')
+                         .replace('run-native.sh"', 'run-direct.sh" --front-buffer'))
+        front.chmod(0o755)
+        print(front)
