@@ -67,6 +67,15 @@ void Receiver::stop(){
  stop_=true;
  if(dev_)birriasdr_cancel_async(dev_);
  ready_.notify_all();
+ // Birria deliberately ignores cancellation while idle. A stop immediately
+ // after start can race the capture thread entering read_async, so reassert
+ // cancellation until that thread acknowledges exit. Never close its device
+ // or detach the thread while it still owns USB transfers.
+ while(capture_.joinable()&&!capture_done_){
+  if(dev_)birriasdr_cancel_async(dev_);
+  std::unique_lock lock(queue_mutex_);
+  ready_.wait_for(lock,std::chrono::milliseconds(10),[&]{return capture_done_.load();});
+ }
  if(capture_.joinable())capture_.join();
  iq_capture_.stop();
  ready_.notify_all();
@@ -157,7 +166,7 @@ void Receiver::capture(){
  // The libusb reader thread inherits this priority when read_async starts it.
  kp::boost_thread("ax-usb-read");
  int rc=0;
- if(cfg_.replay.empty()) rc=birriasdr_read_async(dev_,samples_cb,this,96,65536);
+ if(cfg_.replay.empty()){if(!stop_)rc=birriasdr_read_async(dev_,samples_cb,this,96,65536);}
  else {
   std::ifstream input(cfg_.replay,std::ios::binary);std::vector<int16_t> data(131072);
   auto deadline=Clock::now();
