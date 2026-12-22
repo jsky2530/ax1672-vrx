@@ -159,7 +159,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         comb=new CheckBox(this);comb.setText("색 번짐 억제 · 콤 필터");comb.setChecked(true);root.addView(comb);
         agc=new CheckBox(this);agc.setText("과입력 자동 보호 (이득 낮추기)");agc.setChecked(true);root.addView(agc);
         frontBuffer=new CheckBox(this);frontBuffer.setText("프런트 버퍼 렌더링 (지원 기기 · 티어링 가능)");frontBuffer.setChecked(preferences.getBoolean("front_buffer",true));root.addView(frontBuffer);
-        lowLatency=new CheckBox(this);lowLatency.setText("저지연 출력 · 아날로그 줄 묶음 즉시 표시");lowLatency.setChecked(preferences.getBoolean("low_latency",true));root.addView(lowLatency);root.addView(label("저지연에서는 출력 목표 Hz 대기 없이 새 줄을 표시합니다. 화면 주사율은 기기 지원에 따릅니다."));
+        lowLatency=new CheckBox(this);lowLatency.setText("저지연 수신·출력 · 아날로그 줄 묶음 즉시 표시");lowLatency.setChecked(preferences.getBoolean("low_latency",true));root.addView(lowLatency);root.addView(label("저지연에서는 출력 목표 Hz 대기 없이 새 줄을 표시합니다. 화면 주사율은 기기 지원에 따릅니다."));
         rendererStatus=label("렌더링: 프레임 출력 후 적용 상태 확인");root.addView(rendererStatus);
         frontBuffer.setOnCheckedChangeListener((button,on)->{preferences.edit().putBoolean("front_buffer",on).apply();diagnostics.event("front_buffer_request",DiagnosticLog.object("enabled",on));worker.execute(()->nativeFrontBuffer(handle,on));rendererStatus.setText(on?"프런트 버퍼 요청 · 지원 여부 확인 중":"일반 GPU 렌더링");});
         worker.execute(()->nativeFrontBuffer(handle,preferences.getBoolean("front_buffer",true)));

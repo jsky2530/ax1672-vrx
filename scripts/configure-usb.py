@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Linux ARM cached, ownership-swapping USB reader adaptation.
+"""Generate the Linux ARM / Android cached, ownership-swapping USB reader.
 The upstream source and license remain in the pinned BirriaSDR submodule.
 Every replacement checks its preimage so an upstream change fails closed.
 """
@@ -13,6 +13,7 @@ def adapt(source):
         ('    unsigned *lengths;', '''    unsigned *lengths;
     /* Opt-in host completion-to-consumer timing; not device/USB wire time. */
     bool latency_enabled;
+    unsigned wake_count;
     uint64_t completed_ns[BS_QUEUE_SLOTS];
     uint64_t latency_start, latency_sum, latency_max, latency_n;
     unsigned latency_peak;'''),
@@ -26,7 +27,18 @@ def adapt(source):
 /* Peak and gap bookkeeping for one completion that carried data. */'''),
         ('    reader->dev = dev;', '''    reader->dev = dev;
     const char *latency = getenv("VRX_USB_LATENCY");
-    reader->latency_enabled = latency && strcmp(latency, "1") == 0;'''),
+    reader->latency_enabled = latency && strcmp(latency, "1") == 0;
+    reader->wake_count = BS_WAKE_COUNT;
+    const char *wake = getenv("VRX_USB_WAKE_COUNT");
+    if (wake && wake[0] >= '1' && wake[0] <= '4' && wake[1] == 0)
+        reader->wake_count = (unsigned)(wake[0] - '0');
+#ifdef VRX_USB_TIMING_CALLBACK
+    reader->latency_enabled = true;
+    unsigned requested = vrx_usb_wake_count();
+    if (requested >= 1 && requested <= 4) reader->wake_count = requested;
+#endif'''),
+        ('wake = reader->count >= BS_WAKE_COUNT;',
+         'wake = reader->count >= reader->wake_count;'),
         ('    struct bs_reader *reader = slot->reader;\n    pthread_mutex_lock(&reader->mutex);', '''    struct bs_reader *reader = slot->reader;
     if (reader->latency_enabled)
         slot->completed_ns = latency_now();
@@ -61,16 +73,26 @@ def adapt(source):
     }
     pthread_mutex_unlock(&reader->mutex);
     /* Logging must not hold up the USB event thread's queue lock. */
-    if (report_n)
+    if (report_n) {
+#ifdef VRX_USB_TIMING_CALLBACK
+        vrx_usb_latency_report(report_n, report_sum / (double)report_n / 1e6,
+                               report_max / 1e6, report_peak);
+#else
         fprintf(stderr, "{\\"event\\":\\"usb_queue_timing\\",\\"count\\":%llu,"
                 "\\"completion_to_take_mean_ms\\":%.6f,\\"completion_to_take_max_ms\\":%.6f,"
                 "\\"queued_at_take_peak\\":%u}\\n",
                 (unsigned long long)report_n, report_sum / (double)report_n / 1e6,
                 report_max / 1e6, report_peak);
+#endif
+    }
     return result;'''),
         ('#include <time.h>',
          '''#include <time.h>
-#include <sched.h>'''),
+#include <sched.h>
+#ifdef VRX_USB_TIMING_CALLBACK
+extern unsigned vrx_usb_wake_count(void);
+extern void vrx_usb_latency_report(uint64_t count, double mean_ms, double max_ms, unsigned peak);
+#endif'''),
         ('''static void *pump_events(void *context)
 {
     struct bs_reader *reader = context;''',

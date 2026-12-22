@@ -166,7 +166,13 @@ void Receiver::capture(){
  // The libusb reader thread inherits this priority when read_async starts it.
  kp::boost_thread("ax-usb-read");
  int rc=0;
- if(cfg_.replay.empty()){if(!stop_)rc=birriasdr_read_async(dev_,samples_cb,this,96,65536);}
+ unsigned callback_samples=65536;
+#ifdef __ANDROID__
+ // Smaller analog deliveries reduce packing wait. Preserve the existing HDZ
+ // path and restore the original batching when low latency is switched off.
+ if(cfg_.low_latency&&!cfg_.hdz)callback_samples=32768;
+#endif
+ if(cfg_.replay.empty()){if(!stop_)rc=birriasdr_read_async(dev_,samples_cb,this,96,callback_samples);}
  else {
   std::ifstream input(cfg_.replay,std::ios::binary);std::vector<int16_t> data(131072);
   auto deadline=Clock::now();

@@ -22,6 +22,8 @@ jobs:
       - run: mkdir -p artifacts && build/app/dsp/kp_gen artifacts/latency-test --frames 12 --label F4 --mhz 5800 --centre 5800 && build/app/test_low_latency artifacts/latency-test.cs16 && timeout 30 build/app/test_quick_stop artifacts/latency-test.cs16
       - run: build/app/birria/test_usb_stream && build/app/birria/test_core
       - run: VRX_USB_LATENCY=1 build/app/birria/test_usb_stream
+      - if: runner.arch == 'ARM64'
+        run: cmake --build build/app --target test_usb_wakeup -j 2 && build/app/test_usb_wakeup
       - run: python3 -m unittest discover -s tests -p test_service.py
       - run: python3 -m unittest discover -s tests -p test_usb_burst.py
       - name: Package native build (runner OS, not a Raspberry Pi OS binary release)

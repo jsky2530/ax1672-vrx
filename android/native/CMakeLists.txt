@@ -6,11 +6,17 @@ add_library(usb_android STATIC ${_lu}/libusb/core.c ${_lu}/libusb/descriptor.c $
 target_include_directories(usb_android PRIVATE ${_lu}/android ${_lu}/libusb/os PUBLIC ${_lu}/libusb)
 target_link_libraries(usb_android PUBLIC log)
 file(GLOB _chip_sources CONFIGURE_DEPENDS ${_bs}/src/chips/*.c)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_usb_cached "${CMAKE_CURRENT_BINARY_DIR}/usb_stream_cached.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+ "${CMAKE_SOURCE_DIR}/scripts/configure-usb.py" "${_bs}/src/usb_stream.c")
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/configure-usb.py"
+ "${_bs}/src/usb_stream.c" "${_usb_cached}" COMMAND_ERROR_IS_FATAL ANY)
 add_library(birria_android STATIC device_android.c usb_android.c ${_bs}/src/io.c ${_bs}/src/stream.c
- ${_bs}/src/usb_stream.c ${_bs}/src/decimate.c ${_chip_sources})
+ ${_usb_cached} ${_bs}/src/decimate.c ${_chip_sources})
 target_include_directories(birria_android PRIVATE ${_bs}/src PUBLIC ${_bs}/include)
 target_compile_features(birria_android PRIVATE c_std_11)
-target_compile_definitions(birria_android PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_definitions(birria_android PRIVATE _POSIX_C_SOURCE=200809L VRX_USB_TIMING_CALLBACK=1)
 target_link_libraries(birria_android PUBLIC usb_android)
 add_library(ax1672 SHARED ${CMAKE_SOURCE_DIR}/references/fpvDROID/native/jni/dvr.cpp jni.cpp ${CMAKE_SOURCE_DIR}/native/receiver.cpp)
 target_include_directories(ax1672 PRIVATE ${CMAKE_SOURCE_DIR}/native ${CMAKE_SOURCE_DIR}/references/fpvDROID/native/jni)

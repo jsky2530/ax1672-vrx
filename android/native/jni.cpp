@@ -8,6 +8,22 @@
 #include <sstream>
 #include <iomanip>
 #include <chrono>
+namespace {
+// One active receiver per process. Reports arrive outside the USB queue lock.
+std::atomic<unsigned> usb_wake{4},usb_callback_samples{65536};
+std::mutex usb_timing_mutex;
+struct UsbTiming {uint64_t count=0;double mean_ms=0,max_ms=0;unsigned peak=0;std::chrono::steady_clock::time_point time{};} usb_timing;
+void reset_usb_timing(bool low_latency,bool analog){
+ usb_wake=low_latency&&analog?1:4;
+ usb_callback_samples=low_latency&&analog?32768:65536;
+ std::lock_guard lock(usb_timing_mutex);usb_timing={};
+}
+}
+extern "C" unsigned vrx_usb_wake_count(){return usb_wake.load();}
+extern "C" void vrx_usb_latency_report(uint64_t count,double mean_ms,double max_ms,unsigned peak){
+ std::lock_guard lock(usb_timing_mutex);
+ usb_timing={count,mean_ms,max_ms,peak,std::chrono::steady_clock::now()};
+}
 struct App {
  std::mutex frame_mutex;std::condition_variable snapshot_ready;
  std::atomic<bool> snapshot_requested{false};uint64_t snapshot_generation=0;
@@ -49,7 +65,7 @@ static App* app(jlong h){return reinterpret_cast<App*>(h);}
 extern "C" JNIEXPORT jlong JNICALL Java_com_ax1672_vrx_MainActivity_nativeCreate(JNIEnv*,jclass){return reinterpret_cast<jlong>(new App);}
 extern "C" JNIEXPORT void JNICALL Java_com_ax1672_vrx_MainActivity_nativeDestroy(JNIEnv*,jclass,jlong h){delete app(h);}
 extern "C" JNIEXPORT void JNICALL Java_com_ax1672_vrx_MainActivity_nativeSurface(JNIEnv* env,jclass,jlong h,jobject surface){app(h)->set_surface(surface?ANativeWindow_fromSurface(env,surface):nullptr);}
-extern "C" JNIEXPORT jint JNICALL Java_com_ax1672_vrx_MainActivity_nativeStart(JNIEnv*,jclass,jlong h,jint fd,jint mhz,jint rate,jint mode,jint gain,jint chain,jint diversity,jboolean comb,jboolean agc,jboolean low_latency){app(h)->receiver.stop();app(h)->last_frame=0;{std::lock_guard l(app(h)->audio_mutex);app(h)->audio_queue.clear();}app(h)->low_latency=low_latency;app(h)->next_output={};app(h)->post_ms=0;app(h)->host_age_ms=0;app(h)->strip_posts=0;app(h)->frame_posts=0;vrx::Config c;c.low_latency=low_latency;c.frequency=uint64_t(mhz)*1000000;c.rate=rate*1000000;c.hdz=mode>0;c.narrow=mode==2;c.lpf=gain;c.chain=chain;c.diversity=diversity;c.comb=comb;c.auto_gain=agc;c.smooth=app(h)->smooth;c.hold_torn=app(h)->hold_torn;c.hdz_hide=app(h)->hdz_hide;c.osd=app(h)->osd;c.audio=mode==0?app(h)->audio_mode:0;c.gain_follow=app(h)->gain_follow;c.offset_tune=app(h)->offset_tune;return app(h)->receiver.start(c,fd);}
+extern "C" JNIEXPORT jint JNICALL Java_com_ax1672_vrx_MainActivity_nativeStart(JNIEnv*,jclass,jlong h,jint fd,jint mhz,jint rate,jint mode,jint gain,jint chain,jint diversity,jboolean comb,jboolean agc,jboolean low_latency){app(h)->receiver.stop();reset_usb_timing(low_latency,mode==0);app(h)->last_frame=0;{std::lock_guard l(app(h)->audio_mutex);app(h)->audio_queue.clear();}app(h)->low_latency=low_latency;app(h)->next_output={};app(h)->post_ms=0;app(h)->host_age_ms=0;app(h)->strip_posts=0;app(h)->frame_posts=0;vrx::Config c;c.low_latency=low_latency;c.frequency=uint64_t(mhz)*1000000;c.rate=rate*1000000;c.hdz=mode>0;c.narrow=mode==2;c.lpf=gain;c.chain=chain;c.diversity=diversity;c.comb=comb;c.auto_gain=agc;c.smooth=app(h)->smooth;c.hold_torn=app(h)->hold_torn;c.hdz_hide=app(h)->hdz_hide;c.osd=app(h)->osd;c.audio=mode==0?app(h)->audio_mode:0;c.gain_follow=app(h)->gain_follow;c.offset_tune=app(h)->offset_tune;return app(h)->receiver.start(c,fd);}
 extern "C" JNIEXPORT void JNICALL Java_com_ax1672_vrx_MainActivity_nativeStop(JNIEnv*,jclass,jlong h){kp::end_dvr_clip();app(h)->receiver.stop();}
 extern "C" JNIEXPORT jint JNICALL Java_com_ax1672_vrx_MainActivity_nativeTune(JNIEnv*,jclass,jlong h,jint mhz){kp::end_dvr_clip();auto *a=app(h);int rc=a->receiver.tune(uint64_t(mhz)*1000000);if(!rc){a->last_frame=0;std::lock_guard l(a->audio_mutex);a->audio_queue.clear();}return rc;}
 extern "C" JNIEXPORT void JNICALL Java_com_ax1672_vrx_MainActivity_nativeProtect(JNIEnv*,jclass,jlong h){app(h)->receiver.protect_gain();}
@@ -71,6 +87,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_ax1672_vrx_MainActivity_nativeOutput(
 
 extern "C" JNIEXPORT jstring JNICALL Java_com_ax1672_vrx_MainActivity_nativeDiagnostics(JNIEnv* env,jclass,jlong h){
  auto *a=app(h);auto s=a->receiver.stats();std::ostringstream out;out<<std::fixed<<std::setprecision(3);
+ UsbTiming usb;{std::lock_guard lock(usb_timing_mutex);usb=usb_timing;}
+ const double usb_age=usb.count?std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-usb.time).count():-1;
  auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
  out<<"{\"running\":"<<(s.running?"true":"false")<<",\"locked\":"<<(s.locked?"true":"false")
  <<",\"frequency_hz\":"<<s.frequency<<",\"decoder_fps\":"<<s.decoder_fps<<",\"output_target_hz\":"<<a->output_fps.load()
@@ -80,6 +98,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_ax1672_vrx_MainActivity_nativeDiag
  <<",\"rssi_a\":"<<s.rssi_a<<",\"rssi_b\":"<<s.rssi_b<<",\"snr_a\":"<<s.snr_a<<",\"snr_b\":"<<s.snr_b
  <<",\"b_share\":"<<s.b_share<<",\"coherence\":"<<s.coherence<<",\"lag\":"<<s.lag
  <<",\"rf_offset_hz\":"<<s.rf_offset_hz<<",\"audio_input_drops\":"<<s.audio_input_drops<<",\"gain_lna\":"<<s.gain_lna<<",\"gain_lpf\":"<<s.gain_lpf<<",\"gain_reductions\":"<<s.gain_reductions
+ <<",\"usb_reader\":\"cached_ownership_swap\",\"usb_wake_completions\":"<<usb_wake.load()
+ <<",\"usb_callback_samples\":"<<usb_callback_samples.load()<<",\"usb_timing_age_ms\":"<<usb_age
+ <<",\"usb_completion_count\":"<<usb.count<<",\"usb_completion_to_take_mean_ms\":"<<usb.mean_ms
+ <<",\"usb_completion_to_take_max_ms\":"<<usb.max_ms<<",\"usb_queued_at_take_peak\":"<<usb.peak
  <<",\"iq_queue_ms\":"<<s.iq_queue_ms<<",\"iq_queue_peak_ms\":"<<s.iq_queue_peak_ms<<",\"iq_queue_blocks\":"<<s.iq_queue_blocks<<",\"iq_queue_peak_blocks\":"<<s.iq_queue_peak_blocks
  <<",\"dsp_block_ms\":"<<s.dsp_block_ms<<",\"dsp_peak_ms\":"<<s.dsp_peak_ms<<",\"screen_post_ms\":"<<a->post_ms.load()<<",\"host_to_post_ms\":"<<a->host_age_ms.load()<<",\"strip_posts\":"<<a->strip_posts.load()<<",\"frame_posts\":"<<a->frame_posts.load()<<",\"latency_origin\":\"host_callback_not_g2g\""
 

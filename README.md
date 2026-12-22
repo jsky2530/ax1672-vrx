@@ -1,34 +1,219 @@
 # AX1672 VRX
 
-Experimental analog FPV receiver for AX1672, with Android and Linux/browser interfaces. Based on BirriaSDR and fpvDROID; see [third-party notices](THIRD_PARTY_NOTICES.md). Licensed GPL-2.0-only.
+현재 연결된 **EDUP AX1672 / MediaTek MT7921AU (`0e8d:7961`)**용 실험적 FPV 수신기입니다.
+노트북은 Linux 네이티브 수신 + 브라우저 화면, Android는 USB 3 OTG 직접 수신 APK를 제공합니다.
 
-## Raspberry Pi 5
+**현재 상태:** 실제 AX1672에서 5805 MHz 아날로그 영상을 확인했습니다. 저장한 양 경로 IQ 재생에서 RSSI / Best / MRC 각각 약 60 fps를 확인했습니다. 사용자는 이전 모바일 빌드의 S20 FE 120Hz 설정에서 G2G 약 40ms 중반을 보고했습니다. Android 0.3.7의 USB 최적화는 빌드·모의 USB 테스트까지 검증했으며, 새 APK의 실기 지연·안정성은 재측정해야 합니다.
 
-[한국어 설치 및 실행 안내](docs/RASPBERRY_PI_5.md)
+최신 APK: `artifacts/ax1672-vrx-0.3.7-debug.apk` — Android USB 추가 복사 제거·저지연 수신 대기 축소·USB 큐 지연 로그. [변경·검증 범위](docs/ANDROID_LATENCY.md). S20 FE 실기 G2G는 이번 버전에서 미측정입니다.
 
-Use 64-bit Raspberry Pi OS and a USB 3 port. Native ARM64 build/install scripts are included. **Actual Pi 5 RF reception and latency have not yet been validated.** GitHub CI builds and tests both x86_64 and ARM64 on Ubuntu; these artifacts are not portable Pi OS binary releases.
+라파5는 **Front Buffer HDMI** 직접 출력 경로를 제공합니다. 1080p 240Hz에서 마우스 조작·데스크톱 복원을 검증했고, 사용자 외부 측정은 G2G 30ms대입니다. [설치·검증 결과](docs/RASPBERRY_PI_5.md).
+
+## 0.3 모바일 기능 확장
+
+전체 비교표: [FEATURE_PARITY.md](FEATURE_PARITY.md). 기존 0.2 야외 테스트 APK는 `artifacts/baselines/ax1672-vrx-0.2-field-test.apk`에 보관했습니다.
+
+- 접을 수 있는 설정 패널에 고글 화면/배율/위치/밝기, 화질, 신호 관리, 스펙트럼·검색, DVR, IQ 캡처를 추가했습니다.
+- DVR 녹화 종료 시 **Movies/AX1672**에 MP4를 공개합니다. HEVC 하드웨어 인코더를 우선 시도하고 H.264로 대체합니다. 자동 녹화, 품질/직접 비트레이트, HDZero OSD 기록 여부를 선택할 수 있습니다. 화면 사진은 Pictures/AX1672에 저장됩니다.
+- IQ는 앱의 `files/captures`에 원시 CS16으로 저장하고, 선택한 캡처의 메타데이터·진단 로그와 함께 ZIP으로 공유할 수 있습니다. 파일 저장 속도가 부족하면 캡처를 중단하며 샘플이 빠진 파일을 정상 완료로 표시하지 않습니다.
+- HDZero는 원본의 다중 스레드 파이프라인을 AX1672 CS16 입력에 맞췄습니다. Realtek 고정 경로 지연과 DC 필터 역보정은 제외했습니다. Best/MRC, OSD, 불량 블록 억제, Wide/Narrow 자동 판별을 포함합니다.
+- 6.0/6.5 MHz FM 오디오 듣기 및 AAC 녹화는 **실험적**이며 0.3.3 요청 프로필은 6.5 MHz 듣기·녹화 포함을 켭니다. 합성 및 Zeus Nano 실수신 1 kHz 시험음 복원을 확인했으며 실제 말소리 품질·A/V 동기·휴대폰 오디오 출력은 별도 검증이 필요합니다. 휴대폰 마이크나 HDZero 음성은 사용하지 않습니다. 소리가 없는 VTX에서는 사용할 수 없습니다. 예를 들어 [TBS UNIFY PRO 5G8 HV 제조사 사양](https://www.team-blacksheep.com/product/tbs-unify-pro-5g8-hv-sma)은 6.5 MHz 외부 오디오를 명시합니다.
+- 기존 동작과 비교할 수 있도록 자동 이득 증가, 오프셋 튜닝, 자동 재개/재연결, 오디오는 기본적으로 끕니다. 세부 설정은 재실행 시 복원됩니다.
+
+## 추가 구현
+
+- 다이버시티: RSSI 상대 전력 선택(3 dB 히스테리시스), fpvDROID 원본 Best(SNR 선택), Combine(MRC IQ 합성). 아날로그와 HDZero에서 지원하며 두 경로 사용 시 40 MS/s를 강제합니다.
+- 출력: PC와 Android에서 30 / 60 / 120 Hz 선택. NTSC 약 60 필드/s 원본을 120 Hz에서 반복 표시하며 모션 보간은 하지 않습니다. 실제 갱신율은 디스플레이와 OS/브라우저에 제한됩니다.
+- PC 화면에서 복조 fps, 전달 fps, 화면 갱신 Hz를 분리 표시합니다. 기존 38 ms 출력 제한을 제거했습니다.
+- fpvDROID 콤 필터와 과입력 자동 이득 감소를 추가했습니다. 보호는 이득을 낮추기만 합니다.
+- TODO: 라인 선택 영상 합성, G2G 지연 최적화. MRC는 영상 라인 합성이 아닌 복조 전 IQ 합성입니다.
+
+
+## 돌아와서 바로 테스트
+
+1. 바탕화면 **AX1672 VRX** 아이콘을 실행합니다. 또는 이 폴더에서 `./scripts/open.sh`를 실행합니다.
+2. 화면 우측 위에 **AX1672 · USB 3.0**이 표시되는지 확인합니다. 현재 관리자 설정은 완료돼 있습니다.
+3. 송신기와 카메라를 켭니다. 지상 테스트 시 프로펠러를 제거하고 VTX 안테나·냉각을 확인하세요.
+4. 아날로그 송신기라면 **아날로그 / 20 MS/s / Chain 0 / 이득 8**로 수신 시작을 누릅니다.
+5. 송신기의 밴드·채널을 선택합니다. 초기값은 **F4 / 5800 MHz**입니다. 모르면 선택 밴드 또는 전체 스캔을 실행합니다. 전체 스캔은 약 90초입니다.
+6. 실제 화면과 **LIVE**, 영상 동기 수치를 확인합니다. `NO VIDEO` 또는 마지막 영상이 멎은 상태를 정상 수신으로 간주하지 않습니다.
+7. 필요하면 Chain 1로 바꿔 다시 시작하거나 낮은 이득부터를 시험합니다. 강한 신호에서 클리핑이 증가하면 이득을 낮춥니다.
+8. HDZero는 해당 영상 시스템을 선택합니다. Wide는 720p60 등, Narrow는 540p60이며 40 MS/s를 강제합니다. 실제 HDZero 송신기 수신은 미검증입니다.
+
+**합성 테스트 영상**은 UI·디코더·녹화 점검용입니다. 실제 RF 수신이 아니며 화면에 명확히 표시됩니다.
+
+## 노트북과 모바일 브라우저
 
 ```bash
-git clone https://github.com/jsky2530/ax1672-vrx.git
-cd ax1672-vrx
-scripts/setup-pi5.sh
-sudo scripts/setup-pi5-usb.sh "$(id -un)"
-# Log out/in, unplug AX1672 for 3 seconds, then reconnect.
-scripts/run-pi5.sh
+cd '/home/jsky/Desktop/ax1672 vrx'
+./scripts/open.sh
 ```
 
-Open the token-bearing URL printed by the server on a local or LAN browser. The AX1672 is used as a receiver, so use onboard Wi-Fi/Ethernet for networking.
+서버는 포트 **8167**에서 실행됩니다. 실행 스크립트는 인증 링크로 브라우저를 엽니다. 단순히 포트 주소만 열면 인증 안내가 나올 수 있습니다.
 
-## Linux desktop
+- 휴대폰을 노트북과 같은 Wi-Fi에 연결하고 **모바일 연결** 버튼의 QR을 스캔합니다.
+- AX1672는 노트북에 둡니다. 인터넷 공개 서버가 아니라 로컬 네트워크 서비스입니다.
+- 휴대폰에서도 채널 변경·스캔·녹화 제어가 가능하며, 여러 화면이 하나의 수신기를 공유합니다.
+- AP의 클라이언트 격리나 방화벽이 있으면 모바일 접속이 안 됩니다. 노트북에서는 `127.0.0.1:8167`을 사용합니다.
+- JPEG 스트림과 네트워크가 추가되므로 원본 fpvDROID의 저지연 수치를 이 구현에 적용할 수 없습니다. 원본 약 60 fps 전달과 최대 120 Hz 반복 출력을 지원합니다. 모바일은 0.3.4에서 저지연 경로를 개선했지만 데스크톱 JPEG/네트워크 경로의 지연은 별도입니다.
+- MP4/H.264 영상은 `recordings/`에 저장됩니다. 녹화 종료 후 다운로드할 수 있습니다. 합성 영상 녹화에는 `demo-` 접두사가 붙습니다. 오디오는 없습니다.
+- 단축키: `F` 전체 화면, `S` 선택 밴드 스캔, `R` 녹화.
 
-Install CMake, Ninja, C/C++ compiler, libusb development files, libjpeg development files, Python 3 with Pillow/qrcode and FFmpeg. Initialize `references/BirriaSDR` and `references/fpvDROID` submodules, run `scripts/build-linux.sh`, then `python3 server.py`. `scripts/setup-device.sh` configures USB permissions and disables the conflicting mt7921u Wi-Fi driver. The web interface supports channel controls, analog video, diversity options, logs and video-only MP4 recording. Only expose the server to a trusted LAN.
+브라우저 화면은 Chromium에서 데스크톱 1440×1100 / 모바일 에뮬레이션 390×844로 검증했습니다. 실제 iPhone/Safari 및 Android 브라우저 검증과는 다릅니다.
 
-## Android
+## 모바일 0.2 추가 기능
 
-The `android/` project uses the Gradle wrapper, JDK 21, Android SDK and NDK versions declared in its build files. Initialize all submodules before building. `scripts/build-apk.sh` supports the original local development tool layout; Android Studio can use its own SDK setup.
+- 마지막 성공한 수신/채널 변경 주파수와 밴드를 기억합니다. 대기 중 주파수 적용도 저장합니다.
+- 전체화면과 뒤로가기 복귀를 지원합니다. 비율 유지(여백) / 늘리기(비율 변형, 잘림 없음)를 전환하며 회전해도 수신을 유지합니다.
+- 진단 JSONL을 자동 저장합니다. 앱에 실제 경로가 표시됩니다. 일반 경로는 `/storage/emulated/0/Android/data/com.ax1672.vrx/files/logs/`이며 외부 저장소가 없으면 앱 내부 저장소를 사용합니다.
+- ‘로그 저장 → Download’를 누르면 위치 선택 없이 Download 폴더에 통합 로그 전체를 저장합니다. 저장은 앱 안에서 처리하므로 수신을 종료하지 않습니다. ‘통합 로그 공유’로 다른 앱에 전달할 수도 있으며, 다른 앱으로 이동하면 백그라운드 정책에 따라 수신이 종료될 수 있습니다.
+- 로그는 UTC/가동 시간, 모드와 주파수, USB 권한·분리·오류, 약 700 ms 간격의 FPS/클리핑/동기/경로별 전력/SNR/다이버시티/유실/프레임 나이/렌더링 상태를 포함합니다. 영상·IQ나 시스템 전체 로그는 포함하지 않습니다. 0.3.3부터 `vrx-combined.jsonl` 하나에 앱 재실행 후에도 이어서 기록합니다. 기존 조각 로그도 최초 실행 시 병합하고 원본은 legacy 폴더에 보관합니다. 내보낸 파일은 앱 삭제 후에도 남습니다.
+- 프런트 버퍼 체크박스는 fpvDROID의 원본 EGL 렌더러를 사용합니다. 미지원 시 일반 GPU 렌더링으로 대체합니다. 상태 문구와 로그 `data.renderer.front`가 실제 적용 여부이며, `front_requested`는 요청만 의미합니다. 기기에 따라 티어링이 보일 수 있습니다. 0.3.3 요청 프로필의 기본값은 켬입니다. 0.3.4의 저지연 모드에서는 아날로그 영상을 줄 묶음으로 전달합니다. HDZero는 완성 프레임을 즉시 전달합니다.
+- 약전계에서 동기 점수가 낮아도 새 프레임은 표시합니다. 기존 타이밍을 사용한 복조 지속은 직전 안정 수신 시간에 비례해 최대 5초이며, 완전 신호 소실 시 재탐색합니다. 마지막 프레임이 1.5초 넘게 갱신되지 않으면 ‘새 프레임 없음’으로 표시합니다.
 
-Features include analog reception, diversity, fullscreen/rotation controls, front-buffer display, received audio, MP4 recording and recording status, saved preferences/logs and receiver recovery. Hardware-dependent features remain experimental. Android performance measurements do not establish Raspberry Pi performance. HDZero is not part of the Pi validation scope; line-selection combining remains future work.
+## Android OTG APK
 
-## Source and validation
+준비된 설치 파일: **`artifacts/ax1672-vrx-debug.apk`**
 
-Pinned dependency revisions are in `references.lock.json` and git submodules. Linux CI builds the receiver and runs queue, audio, diversity and service tests. Hardware reception, USB stability, recording throughput and end-to-end latency require physical testing. No private field logs or device identifiers are included.
+휴대폰으로 QR 접속 후 **모바일 연결 → Android OTG APK 다운로드**로 파일을 받을 수도 있습니다.
+
+- Android 10 이상, ARM64, USB 3 OTG가 가능한 휴대폰이 필요합니다. USB-C 모양만으로 USB 3 지원이 보장되지는 않습니다.
+- APK를 설치한 뒤 AX1672를 USB 3 OTG로 연결하고, 앱에서 **USB 권한 요청 및 수신 시작**을 누릅니다.
+- Android가 표시하는 장치 사용 권한을 허용합니다. Root 권한을 요구하지 않습니다.
+- 노트북에서 사용하던 동글은 완전히 뽑고 3초 후 휴대폰에 연결합니다.
+- 별도 Android 커널 드라이버가 이미 동글에 Wi-Fi 펌웨어를 넣었거나 USB 2로 연결되면 초기화가 거부될 수 있습니다.
+- 앱을 백그라운드로 보내거나 USB를 분리하면 수신을 종료합니다. 복귀 후 수신 시작을 다시 누릅니다.
+- APK는 직접 수신, NTSC/PAL/HDZero, 다이버시티, 검색·스펙트럼, DVR·사진, IQ 캡처, 진단 로그를 제공합니다. 새 기능의 실기기 검증 여부는 TEST_REPORT.md를 확인하세요.
+- 사용자가 모바일 기본 동작을 확인했습니다. 이번 0.3의 실제 녹화·오디오·GPU·연속 동작은 휴대폰에서 다시 확인해야 합니다.
+
+수정 후 재빌드:
+
+```bash
+./scripts/build-apk.sh
+# artifacts/ax1672-vrx-debug.apk 로 복사됩니다.
+```
+
+USB 디버깅을 켠 휴대폰에 설치:
+
+```bash
+./scripts/install-apk.sh
+# 여러 기기면 ./scripts/install-apk.sh SERIAL
+```
+
+Android 빌드 환경(JDK 21, Gradle 8.13, SDK 35, NDK 28.2.13676358)은 `.tools/`에 설치돼 있습니다. Gradle wrapper도 `android/gradlew`에 있습니다. 서명은 로컬 debug 키이며 스토어 배포용 release APK가 아닙니다.
+
+## 장치 설정과 복구
+
+현재 PC에는 다음 설정이 적용돼 있습니다.
+
+- `/etc/udev/rules.d/70-ax1672-vrx.rules`: 해당 USB ID에 현재 데스크톱 사용자 접근 권한 부여
+- `/etc/modprobe.d/ax1672-vrx.conf`: `mt7921u` 자동 로딩 차단
+
+이 차단은 같은 드라이버를 쓰는 USB Wi-Fi 동글에도 적용됩니다. 내장 PCIe Wi-Fi는 대상이 아닙니다. 이 동글은 SDR 모드에서 일반 Wi-Fi 어댑터로 함께 사용할 수 없습니다. 펌웨어는 휘발성 메모리에 올라가며 영구 플래시는 쓰지 않습니다.
+
+```bash
+./scripts/doctor.sh
+./scripts/setup-device.sh              # 새 설치 시에만 관리자 인증, 이후 동글 재연결
+./scripts/setup-device.sh --restore    # 일반 Wi-Fi 용도로 복구, 이후 동글 재연결
+```
+
+일반적인 오류:
+
+| 현상 | 조치 |
+|---|---|
+| 접근 권한 없음 | 장치 설정 후 다시 연결하고 `doctor.sh`에서 `accessible: true` 확인 |
+| device busy | 다른 SDR 앱 종료, `drivers: []` 확인 |
+| cold boot / vendor patch | Wi-Fi 드라이버 차단 상태에서 USB를 완전히 뽑았다 다시 연결 |
+| 지원하지 않는 장치/속도 | USB 3 포트·케이블·OTG 확인. USB ID는 `0e8d:7961`이어야 함 |
+| 샘플은 오지만 영상 없음 | VTX 전원·카메라·주파수·영상 시스템 확인. 스캔 결과는 영상 동기로 판정 |
+| IQ 유실 증가 | 다른 고부하 작업 종료, 20 MS/s 아날로그 모드, USB 허브 제거 |
+| 신호 없는 상태에서 녹화 저장 실패 | 정상 프레임이 없으므로 MP4를 만들 수 없음. 수신 장치는 정상 종료됨 |
+
+## 구현과 출처
+
+```text
+AX1672 / MT7921AU → BirriaSDR → bounded IQ queue → fpvDROID DSP
+                                              ├─ Linux: JPEG → Python service → laptop/mobile browser
+                                              └─ Android: USB permission FD → JNI → native Surface
+```
+
+- [fpvDROID](https://github.com/Auburn/fpvDROID): 아날로그·HDZero DSP를 원본 소스 그대로 사용합니다.
+- [fpvforlaptap](https://github.com/jiwanlee0502-create/fpvforlaptap): 데스크톱 조작과 스캔·녹화 구성을 참고했습니다. 이 저장소의 Realtek 드라이버를 AX1672에 억지로 적용하지 않습니다.
+- [BirriaSDR research](https://github.com/Tangy-Soup/BirriaSDR-research): AX1672 USB ID와 MediaTek raw IQ 수신 백엔드입니다.
+- `native/receiver.*`: Linux/Android 공통 수신기. IQ 큐가 밀리면 오래된 데이터를 버리고 디코더 동기를 다시 잡으며 유실을 표시합니다.
+- `android/native/*`: Android가 허용한 USB FD를 libusb로 감싸는 연결부와 Surface 출력입니다. FD의 소유권은 Java에 남겨두고 수신 종료 뒤 닫습니다.
+- `server.py`, `web/`: 인증된 로컬 조작 API, 최신 프레임 스트림, MP4 녹화, 터치 화면입니다.
+
+외부 소스 리비전은 `references.lock.json`과 Git submodule에 고정했습니다. 라이선스는 `LICENSE`, `THIRD_PARTY_NOTICES.md`를 참조하세요. 외부 계정으로 업로드하거나 공개 배포하지 않았습니다.
+
+## 다시 빌드하고 검사
+
+현재 컴퓨터에서는 다음만 필요합니다.
+
+```bash
+./scripts/build.sh
+./scripts/build-apk.sh
+.venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+새 Ubuntu 26.04 개발 환경에서는 먼저 `./scripts/prepare-tools.sh`, Android는 추가로 `./scripts/prepare-android.sh`를 실행합니다. 최초 설치 시 다운로드 및 SDK 라이선스 확인이 필요합니다. 필요한 도구는 시스템에 설치하지 않고 프로젝트 `.tools/`에 풉니다. 다른 Linux 배포판·Windows 네이티브 빌드는 아직 제공하지 않습니다.
+
+- `tests/browser_smoke.py`: 실행 중인 서버에서 합성 영상, 녹화, 모바일 화면 검증. 수신기를 시작/종료하므로 실제 테스트 중 실행하지 마세요.
+- `tests/hardware_scan.py`: 연결된 AX1672로 전체 채널 스캔. 수신 전용이며 끝나면 장치를 해제합니다.
+- `tests/hardware_final.py`: 실제 30초 연속 수신, 주파수·이득 변경, 신호 없는 녹화 종료 검증.
+- `ax1672_fd_probe`: Android와 동일한 USB FD 연결부의 Linux 하드웨어 테스트. 휴대폰 실기기 테스트를 대체하지 않습니다.
+
+검증 결과와 남은 확인 항목은 `TEST_REPORT.md`, 원본 로그는 `logs/`, 측정 스냅샷은 `artifacts/`에 있습니다.
+
+### 0.3.1 오디오 수정
+
+제우스 나노 / 5805 MHz 실수신에서 기존 오디오 활성화 시 영상 0프레임·8초간 큐 유실 239회를 재현했다. RF FM 판별기를 벡터화 가능한 연산으로 바꾸고, 믹싱 후 낮은 샘플 속도에서 음성 필터를 실행한다. 오디오는 별도 스레드/제한된 큐를 사용하여 밀릴 때 영상 대신 오디오를 버리며 `audio_input_drops`를 기록한다.
+
+노트북 Best / 40 MS/s / 6.5 MHz 오디오에서 수정 후 약 60 fps, 15초간 입력·오디오 큐 유실 0을 확인했다. 휴대폰은 동일 수정이 포함된 `artifacts/ax1672-vrx-0.3.1-debug.apk`로 재시험해야 한다. 6.0 MHz는 이 송신기 시험에서 큰 잡음이 나왔고, 6.5 MHz에서는 노트북 스피커→VTX 마이크→RF 수신으로 1 kHz 시험음 복원을 확인했다. 말소리 명료도·휴대폰 재생·A/V 동기는 아직 미검증이다.
+
+노트북 진단 CLI의 `--audio 1`은 6.5 MHz, `--audio 2`는 6.0 MHz다. `--audio-pcm <경로>`로 48 kHz mono signed 16-bit 원시 PCM을 저장한다. 이 옵션은 웹 브라우저 음성 재생 기능을 추가한 것이 아니다.
+
+### 0.3.2 화면 회전 수정
+
+일반 화면/전체화면의 Surface 크기 변경 시 EGL·프런트 버퍼 표시 대상을 다시 연결한다. Surface 생성/파괴 연결을 수신 작업 큐에서 분리해 UI 콜백에서 순서대로 전달하며, 파괴 콜백에서 렌더러 분리를 요청한 뒤 반환한다. 화면 크기 변경으로 USB 수신을 재시작하지 않는다. 회전·Surface 이벤트를 진단 로그에 추가했다.
+
+전체화면 하단 ‘회전’에서 자동 센서 회전/세로/가로/반대 가로/반대 세로를 선택한다. 전체화면 종료 시 진입 전 방향 정책으로 돌아간다. 버튼은 터치가 끝나고 3초 뒤 숨겨지며, 화면을 누르면 다시 나타난다. 네 버튼은 화면 폭에 맞춰 균등 배치한다.
+
+APK: `artifacts/ax1672-vrx-0.3.2-debug.apk`. 연결된 ADB 휴대폰이 없어 실제 GPU 회전·녹화 중 회전은 아직 재시험하지 못했다. 일반/전체화면 각각에서 세로↔가로, 프런트 버퍼 켬/끔, 녹화 중 회전 후 영상 갱신과 소리 지속 여부를 확인해야 한다.
+
+### 0.3.3 기본 설정 / 통합 로그
+
+이번 업데이트 첫 실행 시 요청한 프로필을 한 번 적용한다: 아날로그, Best 다이버시티(40 MS/s), 프런트 버퍼 켬, A4 5805 MHz, 시작 LPF 15, 자동 이득 추적 켬, 6.5 MHz 음성, 듣기·녹화 음성 포함 켬. 이후 변경한 설정과 최근 주파수는 계속 기억한다. LPF 15는 시작값이며 자동 제어가 과입력 등에 따라 변경한다. 녹화 자체를 자동 시작하는 설정은 켜지 않는다.
+
+로그는 단일 누적 파일이며 저장할 때마다 전체 기록의 스냅샷 하나를 Download에 저장한다. 위치 선택/조각 선택 단계는 없다. APK: `artifacts/ax1672-vrx-0.3.3-debug.apk`.
+
+DVR의 ‘녹화 저장 폴더 선택’에서 기본 Movies/AX1672 또는 Android 시스템 선택기의 다른 폴더를 지정할 수 있다. 선택한 폴더 권한을 유지해 재실행 후에도 사용한다. 폴더 선택 중에는 수신이 종료되며, 녹화 중 폴더 변경은 막는다. 사용자 지정 폴더에서는 녹화 중 `.recording.mp4`로 작성하고 정상 종료 후 최종 `.mp4` 이름으로 바꾼다. 쓰기/탐색 가능한 파일과 이름 변경을 지원하는 저장소가 필요하며, 권한 만료·SD 카드 분리 등은 오류로 표시한다. 실제 휴대폰/SD 카드 저장은 미검증이다.
+
+### 0.3.4 모바일 저지연 개선
+
+- 기본 켬인 ‘저지연 출력’은 아날로그 영상을 약 2 ms의 줄 묶음으로 Screen에 바로 전달한다. 기존 중간 painter의 60 Hz 대기와 반복 전송을 제거했다. 저지연을 끄면 완성 프레임으로 전달하되 중간 타이머 대기는 없다. 수신 종료 후 전환할 수 있다.
+- 실제 디스플레이 Hz 요청(30/60/120/최대)은 유지한다. 저지연 모드의 줄 업데이트 수와 카메라 FPS/디스플레이 Hz는 서로 다르며, 120 Hz를 위해 같은 영상을 CPU에서 다시 복사하지 않는다.
+- 녹화는 완성 프레임만 받는다. 스크린샷용 전체 이미지 복사는 버튼 요청 시 다음 완성 프레임에서만 실행한다. 화면 전달을 녹화·스크린샷 복사보다 먼저 수행한다.
+- 음성은 영상의 FM 복조 결과를 공유한다. 별도 RF 판별을 없애고 전달량을 40 MS/s complex float에서 20 MS/s real float로 줄였다. 녹화 PCM은 short 배열 링을 사용해 샘플마다 객체를 할당하지 않는다.
+- `iq_queue_ms/peak_ms`, `iq_queue_blocks/peak_blocks`, `dsp_block_ms/peak_ms`, `screen_post_ms`, `host_to_post_ms`, `strip_posts/frame_posts`, 실제 화면 Hz 변경, `power_save`, `thermal_status`를 기록한다. 시간 기준은 호스트 수신 콜백이며 **카메라 노출/USB 도착 이전/실제 픽셀 발광을 포함하는 G2G가 아니다**. HDZero도 호스트 콜백 시각을 넘긴다.
+- USB 전송 깊이와 IQ 큐 한도는 임의로 줄이지 않았다. 무선 연속성을 잃을 수 있고, 현재 로그에는 USB 내부의 실제 실시간 점유량이 없다. 기록된 host queue 대기를 보고 다음 조정을 판단한다.
+- 이전 0.3.3은 `artifacts/baselines/ax1672-vrx-0.3.3-before-latency.apk`에 보존했다. 줄 출력은 프런트 버퍼에서 티어링 모양을 바꿀 수 있으므로 동일 조건에서 저지연 켬/끔과 실제 G2G를 비교해야 한다.
+
+### 0.3.5 아날로그 처리 개선
+
+- fpvDROID를 아날로그 누락 샘플 수정 `96a5739`에 고정했다. HDZero Best 개선 `e0455a5`와 HDZero 줄 묶음 출력은 적용하지 않았다.
+- 아날로그 복조와 영상 디코딩을 별도 스레드로 분리했다. 원본의 빠른 CPU 배치/우선순위 요청은 가능한 경우에만 적용하며 거부되어도 수신을 계속한다. `dsp_nice`/`decode_nice`는 실제 우선순위, `cpu_reapplied`는 CPU 배치 복원 횟수이다.
+- IQ 및 FM 버퍼를 재사용한다. 영상 큐는 FM 20 MS/s 기준 160,000샘플(8 ms), 최대 64블록이며 대기 8 ms가 지난 오래된 작업을 버린다. 단일 입력 블록 자체가 예산보다 크면 그 한 블록은 허용한다. 8 ms는 추가로 기다리는 시간이 아니라 대기열 상한이다.
+- 호스트 IQ/영상 큐에서 버린 샘플은 개수를 누적해 줄 위치를 유지하고 해당 줄만 이전 영상으로 보완한다. 100 ms를 넘는 누락은 재동기화한다. USB 복구 이벤트는 누락 길이가 미상이라 기존 재동기화를 유지한다. RF 약전계 자체를 USB 샘플 누락으로 취급하지 않는다.
+- Android 전체화면/일반 화면에서 절전, 중간 이상 발열 상태, 지속 처리 지연을 경고한다. 3회 연속 상태에서 표시/해제하며 설정을 자동 변경하지 않는다. 데스크톱 브라우저에는 처리 지연 경고와 IQ/영상 큐 시간을 표시한다.
+- `decode_queue_ms`, `decode_block_ms` 및 각각의 peak, `decode_drops`, `known_lost_samples`(FM 20 MS/s 단위), `lines_lost`(현재 디코더), `analog_resets`를 기록한다. `dsp_block_ms`는 이제 영상 디코딩을 제외한 복조 측 시간이다. 모든 시간은 호스트 처리 지표이며 G2G가 아니다.
+
+### 0.3.6 녹화 표시와 수신 무응답 복구
+
+- 녹화 중 일반/전체화면 상단 중앙에 `● REC  02:15 · 약 128.4 MB` 표시. 제어 버튼 자동 숨김과 독립적으로 0.5초마다 갱신한다. 시간은 인코딩 영상 PTS 차이, 용량은 MP4에 쓴 영상+AAC 페이로드 합계여서 컨테이너 헤더/인덱스까지 포함한 최종 파일 크기와 조금 다를 수 있다. 종료 요청 후에는 저장 중으로 표시한다.
+- 상태 조회에서 USB 이득 제어를 분리했다. USB 작업과 별개인 진단 스레드가 동작하며 동시에 한 번의 poll만 허용한다. 종료 시 진단 스레드를 끝낸 뒤 JNI 객체를 해제한다.
+- 새 `수신 무응답 자동 복구`는 기본 ON. 시작 후 15초 준비 시간을 두며, IQ 진행/진단 응답 3초 정지 또는 USB 이득 제어 6초 이상 지연을 감지한다. 정상 종료/재연결을 요청하고 추가 7초에도 완료되지 않으면 별도 `:recovery` 프로세스의 비공개 Activity가 앱 본 프로세스를 종료·재실행한다. 수신만 분리한 서비스 방식은 아니며 앱 전체가 다시 시작된다. 5분에 3회로 제한하고 그 이후 옵션을 꺼 수동 점검을 안내한다. 화면이 보이는 동안만 감시한다. 무신호/약전계로 영상 동기만 사라지는 것은 재시작 조건이 아니다.
+- 강제 종료 전 녹화를 마감하도록 요청하지만, 마감이 끝나지 않으면 현재 클립은 손실될 수 있다. 이미 저장된 클립과 설정은 유지한다. USB 장치/펌웨어 자체가 복구되지 않으면 실제 재장착이 여전히 필요할 수 있다.
+- `듣기 OFF`는 음량 0 재생 대신 AudioTrack을 해제한다. `통화 중 수신음 재생 중지 · 디스코드 호환` 기본 ON: Android 통화 모드일 때 수신음 재생과 그 소리의 방송 캡처를 중지한다. 수신 PCM을 이용한 DVR 오디오는 계속 가능하다. 방송에 수신 소리도 보내려면 이 옵션을 꺼야 하지만 Discord 문제가 완전히 해결된다는 보장은 없다. 마이크를 열거나 다른 앱의 통화 모드/포커스를 변경하지 않는다.
+- AudioTrack 소멸 후 재생성, 비차단 쓰기 100 ms 한도, 출력 장치/통화 모드/underrun/쓰기 유실 로그를 추가했다. Android 기본 동작과 같은 재생 캡처 허용을 명시했다.
+- 빌드 및 로컬 시험은 통과했으나 0.3.6의 실제 폰 HUD, 강제 재시작, Discord 상호작용은 미검증. 자세한 검증 범위는 TEST_REPORT.md 참조.
