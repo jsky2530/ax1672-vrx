@@ -145,3 +145,45 @@ sudo /usr/sbin/setcap -r build/app/ax1672_viewer
 실행 스크립트는 Wayland에서 활성 모니터가 하나일 때, 현재 해상도에서 모니터가 광고하는 최대 240Hz 이하 모드를 선택합니다. 사용자 지정 타이밍이나 오버클럭은 사용하지 않습니다. `VRX_HIGH_REFRESH=0 scripts/run-native.sh`로 자동 선택을 끌 수 있습니다. 원래 주사율은 데스크톱 화면 설정에서 선택합니다.
 
 2026-12-22 연결 모니터가 1080p 60Hz로 작동 중인 것을 확인하고 지원 목록의 240Hz 모드로 전환했습니다. 부분 출력의 최종 프레임 재구성 결과가 기존 완성 프레임과 같음을 테스트했고, 합성 신호에서 약 60fps 복조 / 약 180Hz 부분 갱신 제출을 확인했습니다. 실제 G2G 개선량은 변경 후 외부 재측정이 필요합니다.
+
+## Direct HDMI: 데스크톱 합성 우회 및 처리 시간 계측
+
+바탕화면의 **AX1672 Direct HDMI** 또는 `scripts/run-direct.sh`는 SDL2의 KMSDRM 출력으로 실행합니다. 일반 **AX1672 Native Monitor**는 기존 Wayland 경로로 남아 있습니다. 직접 출력은 현재 데스크톱을 종료하지 않고 임시 Linux VT로 전환하며, 종료하면 기존 VT와 확인 가능한 디스플레이 모드를 복원합니다. 하나의 모니터가 연결된 구성을 지원합니다.
+
+관리자 인증은 VT 전환과 세션 감독에만 사용합니다. 수신/렌더러는 원래 일반 사용자로 실행하며 root로 실행하지 않습니다. 영구 sudo 권한 예외는 만들지 않습니다. 비밀번호가 필요하면 실행 터미널과 기존 Squeekboard 화상키보드로 입력할 수 있습니다. 클릭 조작과 `Quit`는 그대로 사용할 수 있습니다.
+
+```bash
+scripts/run-direct.sh
+# 현재 해상도의 지원 모드 중 120Hz 이하로 비교
+scripts/run-direct.sh --refresh 120
+# 외부에서 중지하고 데스크톱으로 복귀
+sudo python3 scripts/direct-kms-session.py --stop
+```
+
+매 실행 로그는 `logs/direct-kms-날짜-시간.log`에 저장합니다. 영상 신호가 없어도 상태 로그가 갱신되며, 약 20초 이상 갱신이 멈추면 수신 프로세스를 종료하고 데스크톱으로 복귀합니다. 종료에 응답하지 않으면 약 5초 뒤 해당 사용자의 수신 프로세스를 강제 종료합니다. 로그 저장 실패도 복구 조건이 될 수 있습니다. 장치 자체의 전원 문제까지 복구하는 기능은 아닙니다.
+
+### 외부 구현에서 확인한 내용
+
+- [fpvDROID front_buffer.cpp](https://github.com/Auburn/fpvDROID/blob/96a5739442faa0f6a9e19c493af472d155a7101e/native/render/front_buffer.cpp): 부분 영상 출력에 더해 EGL 단일 버퍼/자동 갱신 확장을 사용할 수 있는지 확인합니다. 현재 Pi 5의 V3D EGL에서는 `EGL_KHR_mutable_render_buffer`와 `EGL_ANDROID_front_buffer_auto_refresh`가 없음을 실기로 확인했습니다. 따라서 Android 전용 프런트 버퍼 코드를 지원된다고 가정해 적용하지 않았습니다.
+- [SDL2 KMSDRM 출력 구현](https://github.com/libsdl-org/SDL/blob/SDL2/src/video/kmsdrm/SDL_kmsdrmopengles.c): GBM/EGL 버퍼를 DRM에 전달하고 페이지 전환 완료 후 이전 버퍼를 반환합니다. VSync가 꺼져 있고 드라이버가 지원할 때 비동기 페이지 전환을 요청합니다. 이 기존 백엔드를 사용해 데스크톱 컴포지터를 우회합니다. 프런트 버퍼에 직접 덮어쓰는 방식은 아닙니다.
+- [SDL2 double-buffer 힌트](https://wiki.libsdl.org/SDL2/SDL_HINT_VIDEO_DOUBLE_BUFFER): 지원 백엔드에 이중 버퍼 사용을 요청합니다. 힌트와 VSync 옵션만으로 실제 모니터 표시 시점을 알 수는 없습니다.
+
+### 로그의 시간 값
+
+`render_timing` JSON은 1초 단위 표본 수와 p50/p95/최댓값을 기록합니다.
+
+| 값 | 의미 |
+|---|---|
+| `event_wait_ms` | SDL 입력 대기 호출 시간 |
+| `mailbox_copy_ms` | 최신 변경 영역을 표시 버퍼로 복사하는 시간 |
+| `upload_ms` | 텍스처 업데이트 호출 시간 |
+| `draw_submit_ms` | 렌더 명령 구성과 SDL 명령 제출 시간 |
+| `present_call_ms` | 버퍼 교환 함수가 반환될 때까지의 시간; 실제 표시 완료가 아님 |
+| `latest_row_age_ms` | 가장 최근 부분 영상 콜백부터 렌더 제출까지 |
+| `pending_batch_age_ms` | 합쳐 처리한 변경 영역 중 최초 대기 시작부터 제출까지 |
+| `gpu_finish_wait_ms` | `--gpu-probe` 진단 옵션에서만 GPU 완료를 기다린 시간 |
+| `scanout_ms`, `g2g_ms` | 측정하지 못하므로 `null` |
+
+`--gpu-probe`는 `glFinish`로 GPU를 기다리므로 실행 동작을 바꿉니다. 진단 비교용이며 평상시에는 사용하지 않습니다. 내부 타이머를 G2G 개선량으로 해석하면 안 됩니다.
+
+동일한 합성 MRC 신호/1080p 240Hz의 짧은 순차 비교에서 최신 줄의 제출 대기는 Wayland와 KMS 모두 약 2.5ms였습니다. KMS의 교환 호출 대기는 약 1.9ms였고, GPU 완료 대기를 별도로 켜면 GPU 대기 약 1.9ms / 교환 호출 약 0.05ms로 나뉘었습니다. 직접 출력은 별도의 컴포지터 경로를 없애지만, 이 수치만으로 외부 실측 45~50ms가 얼마나 줄어드는지는 알 수 없습니다. 실제 VTX/카메라를 사용한 외부 재측정이 필요합니다.

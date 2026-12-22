@@ -23,3 +23,7 @@ for directory in destinations:
     file.write_text(entry)
     file.chmod(0o755)
     print(file)
+    direct = directory / 'ax1672-direct.desktop'
+    direct.write_text(entry.replace('AX1672 Native Monitor', 'AX1672 Direct HDMI').replace('Direct GPU FPV monitor', 'Direct KMS display; returns to desktop on exit').replace('run-native.sh', 'run-direct.sh'))
+    direct.chmod(0o755)
+    print(direct)

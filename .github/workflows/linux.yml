@@ -16,8 +16,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libusb-1.0-0-dev libjpeg-dev python3-qrcode python3-pil ffmpeg libsdl2-dev libsdl2-ttf-dev
       - run: scripts/build-linux.sh
       - run: scripts/build-native.sh
-      - run: cmake --build build/app --target test_analog_queue test_audio test_diversity test_usb_stream test_core test_level_meter test_dual_pipeline test_preview_mailbox test_low_latency test_quick_stop -j 2
-      - run: build/app/test_analog_queue && build/app/test_audio && build/app/test_diversity && build/app/test_level_meter && build/app/test_preview_mailbox
+      - run: cmake --build build/app --target test_analog_queue test_audio test_diversity test_usb_stream test_core test_level_meter test_dual_pipeline test_preview_mailbox test_low_latency test_quick_stop test_render_metrics -j 2
+      - run: build/app/test_analog_queue && build/app/test_audio && build/app/test_diversity && build/app/test_level_meter && build/app/test_preview_mailbox && build/app/test_render_metrics
       - run: mkdir -p artifacts && build/app/dsp/kp_gen artifacts/latency-test --frames 12 --label F4 --mhz 5800 --centre 5800 && build/app/test_low_latency artifacts/latency-test.cs16 && timeout 30 build/app/test_quick_stop artifacts/latency-test.cs16
       - run: build/app/birria/test_usb_stream && build/app/birria/test_core
       - run: python3 -m unittest discover -s tests -p test_service.py
