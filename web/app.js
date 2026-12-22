@@ -2,6 +2,10 @@
 const $=id=>document.getElementById(id);
 const bands={A:[5865,5845,5825,5805,5785,5765,5745,5725],B:[5733,5752,5771,5790,5809,5828,5847,5866],E:[5705,5685,5665,5645,5885,5905,5925,5945],F:[5740,5760,5780,5800,5820,5840,5860,5880],R:[5658,5695,5732,5769,5806,5843,5880,5917],L:[5362,5399,5436,5473,5510,5547,5584,5621]};
 let band='F',state={},busy=false,streaming=false,streamGeneration=0,previousFiles='',wake=null;
+let slowCanvasPolls=0;
+const renderAdvice=document.createElement('div');renderAdvice.className='fps-line';renderAdvice.hidden=true;
+renderAdvice.append('캔버스 표시가 느립니다. 복조 FPS와 별개입니다. ');
+const useDirect=document.createElement('button');useDirect.textContent='직접 영상 표시로 전환';useDirect.onclick=()=>{$('direct_video').checked=true;$('direct_video').onchange();};renderAdvice.append(useDirect);$('frameStats').parentElement.after(renderAdvice);
 let pressurePolls=0,clearPressurePolls=0,pressureWarning=false,lastPipelineDrops=0,lastRecoveries=0;
 function message(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);}
 async function api(path,data={}){const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-VRX-Request':'1'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'요청 실패');return result;}
@@ -45,7 +49,9 @@ async function refresh(){
  $('scanResults').replaceChildren();for(const r of state.scan.results){const b=document.createElement('button');b.textContent=r.channel+(r.video?' ●':'');b.title=`${r.frequency} MHz · 동기 ${Math.round(r.lock*100)}% · ${r.dbfs.toFixed(1)} dBFS`;b.classList.toggle('found',r.video);b.onclick=()=>action(()=>api('tune',{frequency:r.frequency}));$('scanResults').append(b);}
  const files=JSON.stringify(state.files);if(files!==previousFiles){previousFiles=files;$('files').replaceChildren();if(!state.files.length)$('files').textContent='녹화한 영상이 여기에 표시됩니다.';for(const name of state.files){const a=document.createElement('a');a.href='/recordings/'+encodeURIComponent(name);a.textContent=name+' ↓';a.download=name;$('files').append(a);}}
  $('diagnostics').textContent=JSON.stringify(state,null,2);
- $('frameStats').textContent=`복조 ${(state.decoder_fps||0).toFixed(1)} fps · 전달 ${(state.stream_fps||0).toFixed(1)} fps · ${$('direct_video').checked?'브라우저 직접 표시':'화면 갱신 '+renderHz.toFixed(0)+' / '+(state.config.fps||60)+' Hz'} · IQ/영상 큐 ${(state.iq_queue_ms||0).toFixed(1)}/${(state.decode_queue_ms||0).toFixed(1)} ms`;
+ $('frameStats').textContent=`복조 ${(state.decoder_fps||0).toFixed(1)} fps · 서버 JPEG ${(state.stream_fps||0).toFixed(1)} fps · ${$('direct_video').checked?'직접 표시 (표시 FPS 미측정)':'캔버스 그리기 '+renderHz.toFixed(0)+' / '+(state.config.fps||60)+' Hz'} · IQ/영상 큐 ${(state.iq_queue_ms||0).toFixed(1)}/${(state.decode_queue_ms||0).toFixed(1)} ms`;
+ const slowCanvas=live&&!document.hidden&&!$('direct_video').checked&&renderHz>0&&renderHz<Math.min(60,state.config.fps||60)*.65;
+ slowCanvasPolls=slowCanvas?slowCanvasPolls+1:0;renderAdvice.hidden=slowCanvasPolls<3;
  const names=['단일 경로','RSSI 선택','Best / SNR 선택','Combine / MRC 합성'];const d=state.config.diversity||0;
  $('diversityStats').textContent=d?`${names[d]} · A ${(state.rssi_a??-120).toFixed(1)} / B ${(state.rssi_b??-120).toFixed(1)} dBFS · ${d===3?'B 기여 '+Math.round((state.b_share||0)*100)+'%':'사용 경로 '+(state.active_chain||0)} · 전환 ${state.switches||0}회`:`단일 경로 · Chain ${state.config.chain}`;
  if(state.error)message(friendly(state.error),true);else if(state.command_error)message(state.command_error,true);else if(state.record_error)message('녹화 오류: '+state.record_error,true);else if(pressureWarning)message('영상 처리 지연이 지속됩니다. 콤 필터를 끄거나 녹화를 중지해 비교하세요.',true);else if(demo&&state.running)message('합성 IQ 신호를 실제 디코더로 복원 중입니다. 무선 수신 결과가 아닙니다.');else if(state.running)message(`수신 중 · 클리핑 ${(state.clip||0).toFixed(2)}% · 적용 이득 LNA ${state.gain_lna??5} / LPF ${state.gain_lpf??state.config.gain} · 과입력 보호 ${state.gain_reductions||0}회 · IQ 유실 ${state.drops||0}`,(state.clip||0)>.3);
