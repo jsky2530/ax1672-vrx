@@ -86,3 +86,51 @@ python3 scripts/check-pi-short.py
 ```
 
 Single / Best / MRC를 각각 약 10초씩 측정하고 상태 기록·스냅샷을 `artifacts/short-check-날짜-시간/`에 저장한 뒤 수신을 중지합니다. 모드 전환 시간은 추가될 수 있습니다. **송신기 전원은 끄지 못하므로 발열을 확인하고 직접 꺼야 합니다.** 기록에는 호스트 내부 큐 시간만 포함되며 G2G는 외부에서 측정해야 합니다.
+
+## HDMI 모니터용 네이티브 프로그램
+
+`ax1672_viewer`는 기존 수신/복조를 재사용하고 SDL2 OpenGL ES 텍스처로 직접 표시합니다. JPEG 압축·HTTP·브라우저 캔버스를 거치지 않습니다. 최신 완성 프레임 하나만 대기하며 오래된 대기 프레임은 교체합니다. 웹 수신과 동시에 동글을 사용할 수 없으므로 실행 스크립트가 웹 수신만 먼저 중지합니다.
+
+```bash
+sudo apt-get install libsdl2-dev libsdl2-ttf-dev
+scripts/build-native.sh
+python3 scripts/install-native-desktop.py
+# 관리자 설치 없이 기존 OS 라이브러리와 사용자 폴더 패키지를 사용하려면:
+# scripts/build-native.sh --user-deps
+```
+
+라파 데스크톱의 **AX1672 Native Monitor**를 실행하거나, 라파 GUI 터미널에서:
+
+```bash
+scripts/run-native.sh
+# 기본값: 5805 MHz(A4), Best, 40 MS/s, gain 4, 전체화면, 4:3
+scripts/run-native.sh --frequency 5805000000 --diversity 3 --windowed
+```
+
+| 키 | 동작 |
+|---|---|
+| F | 전체화면/창 |
+| A | 4:3 비율 유지/화면에 늘리기 |
+| D | Single → RSSI → Best → MRC (수신 재시작) |
+| C | 콤 필터 전환 (수신 재시작) |
+| V | VSync 전환 |
+| H | 상태/조작 안내 숨기기 |
+| ← / → | 주파수 1 MHz 변경 |
+| [ / ] | 이득 감소/증가 |
+| Esc / Q | 종료 |
+
+`decode`는 복조 FPS, `submit`은 새 영상을 렌더러에 제출한 횟수입니다. `CPU wait`는 프레임 완성 후 제출까지이며 GPU/컴포지터/모니터 표시 지연과 카메라/RF 지연을 포함하지 않습니다. 기본 VSync 요청은 꺼져 있으나 Wayland 컴포지터의 동기화 정책까지 우회하지는 않습니다. 실제 HDMI 주사율은 데스크톱 화면 설정 또는 `wlr-randr`에서 확인합니다. 이 프로그램은 첫 버전으로 녹화/오디오 출력 UI는 포함하지 않습니다.
+
+수신 우선순위 권한 및 CPU 기본 최대 클럭 유지(오버클럭 아님):
+
+```bash
+sudo scripts/setup-native-performance.sh
+# CPU governor만 원복; 재부팅해도 CPU governor 변경은 사라짐
+sudo scripts/setup-native-performance.sh --restore
+# 수신 우선순위 권한도 제거하려면
+sudo /usr/sbin/setcap -r build/app/ax1672_viewer
+```
+
+바이너리를 다시 빌드하면 권한 부여를 다시 실행해야 합니다. CPU governor 변경은 시스템 전체에 적용되며 소비전력과 발열이 늘 수 있습니다. 클럭 상한·전압·부팅 설정은 수정하지 않습니다.
+
+2026-12-22 Pi 5 가상 출력에서 MRC 합성 영상 재생 약 60fps 제출과 화면을 확인했습니다. 실제 HDMI 모니터와 카메라 신호의 G2G는 별도 측정이 필요합니다.
